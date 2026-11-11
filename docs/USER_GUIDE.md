@@ -1,4 +1,4 @@
-# MKT WP Publisher 1.9.0 — User Guide
+# MKT WP Publisher 1.9.1 — User Guide
 
 Developed by Jayant.
 
@@ -6,25 +6,29 @@ Configure up to five WordPress websites using ordinary extension fields. Each we
 
 ## Install and configure
 
-Install mkt-wp-publisher-1.9.0.mcpb through Claude Desktop's extension installer. Its internal extension ID is mkt-wp-publisher, separate from Cibirix WP Publisher (local-wordpress-publisher), so both can be installed side by side with their own settings. Host-specific installation and settings appearance have not been tested here.
+Install mkt-wp-publisher-1.9.1.mcpb through Claude Desktop's extension installer. Its internal extension ID is mkt-wp-publisher, separate from Cibirix WP Publisher (local-wordpress-publisher), so both can be installed side by side with their own settings. Host-specific installation and settings appearance have not been tested here.
 
 Open the extension settings and fill the labeled Website 1 group:
 
 | Setting | What to enter |
 | --- | --- |
-| Enable website 1 | Turn this on to use the website |
-| Website 1: Website name | A friendly name, for example MKT Blog |
-| Website 1: WordPress URL | Canonical HTTPS WordPress installation URL, such as https://example.com |
-| Website 1: WordPress username | The WordPress account for this website |
-| Website 1: Application Password | An Application Password generated on this website |
-| Website 1: Blog image folder | Pick the local folder containing this website's blog images |
-| Website 1: Read-only | Optional. Turn on for a website you only audit: only reading tools work on it (see [Read-only websites](#read-only-websites)) |
+| Website 1 · Use this website | Turn this on to use the website |
+| Website 1 · Name | A friendly name, for example MKT Blog |
+| Website 1 · Website address | Canonical HTTPS WordPress installation URL, such as https://example.com |
+| Website 1 · WordPress username | The WordPress account for this website |
+| Website 1 · Application Password | An Application Password generated on this website (Users → Profile → Application Passwords) |
+| Website 1 · Image folder | Pick the local folder containing this website's blog images |
+| Website 1 · Read only | Optional. Turn on for a website you only audit: only reading tools work on it (see [Read-only websites](#read-only-websites)) |
 
-To add another website, fill and enable Website 2. Repeat for Website 3, 4, and 5 as needed. Leave unused groups disabled. To remove a site from tool discovery, disable its group; to remove saved credentials as well, clear its fields.
+**Add a website:** fill the next free group (Website 2, 3, 4 or 5), turn on **Use this website**, Save, and restart the extension.
+
+**Remove a website:** turn off **Use this website** and Save; Claude no longer sees it, and its details stay saved in case you want it back. To delete the details as well, also clear its fields (name, address, username, Application Password) before you Save. Then restart the extension. Revoking the Application Password in WordPress cuts off access immediately in any case.
+
+The names changed in 1.9.1 (for example *Enable website 1* is now *Website 1 · Use this website*); the settings themselves are the same, so nothing needs to be entered again.
 
 These are labeled field groups in the native settings, not custom collapsible panels. All five groups may be visible. The documented MCPB settings format supports fields, checkboxes, and folder pickers; it does not provide a dynamic Add Website button or conditional section rendering. The host controls their presentation. [MCPB settings specification](https://github.com/modelcontextprotocol/mcpb/blob/main/MANIFEST.md).
 
-Reload/restart the extension after saving settings. Verify version 1.9.0 and 38 tools, including list_sites, list_images, list_posts and schedule_post. Enter real passwords only in sensitive extension settings, not in chat or shared files.
+Reload/restart the extension after saving settings. Verify version 1.9.1 and 38 tools, including list_sites, list_images, list_posts and schedule_post. Enter real passwords only in sensitive extension settings, not in chat or shared files.
 
 ## Separate blog image folders
 

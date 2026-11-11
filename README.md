@@ -1,6 +1,6 @@
 # MKT WP Publisher
 
-**Version 1.9.0 · Developed by Jayant**
+**Version 1.9.1 · Developed by Jayant**
 
 A Claude Desktop extension that lets Claude draft, schedule, publish and edit blog posts and pages on **up to five WordPress websites**. Each website has its own login (WordPress Application Password) and its own local blog image folder. Content is always created as a draft first. Publishing, scheduling, editing a live post and unpublishing each need your explicit approval.
 

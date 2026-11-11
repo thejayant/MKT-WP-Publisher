@@ -1,5 +1,10 @@
 # Changelog
 
+## MKT WP Publisher 1.9.1
+
+- **Clearer settings.** Every website setting has a shorter name and help text (*Website 1 · Use this website*, *· Name*, *· Website address*, *· Application Password*, *· Image folder*, *· Read only*), including how to add and remove a website and where to create the Application Password. The extension details page explains the same. Setting keys are unchanged, so saved settings carry over.
+- **Icon in the server info.** `initialize` now lists the extension icon (`serverInfo.icons`, 32 and 128 px), for clients that show it; Claude Desktop keeps showing the manifest icon.
+
 ## MKT WP Publisher 1.9.0
 
 - **Read-only websites.** New setting *Website N | Read-only* (and `"read_only": true` for JSON profiles). On such a website every tool that is not read-only is refused before any request is made. `list_sites` shows `read_only: true`. Values other than true/false are refused with a message naming the website. The flag is not counted as "website details", so it never triggers the "all sections disabled" error for JSON users.

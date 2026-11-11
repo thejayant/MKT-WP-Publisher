@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "mkt-wp-publisher",
   "display_name": "MKT WP Publisher",
-  "version": "1.9.0",
+  "version": "1.9.1",
   "description": "Publish to up to 5 WordPress websites using separate website settings and blog image folders. Developed by Jayant.",
   "author": {
     "name": "Jayant"
@@ -73,246 +73,246 @@
   "user_config": {
     "website_1_enabled": {
       "type": "boolean",
-      "title": "Enable website 1",
-      "description": "Turn on Website 1 after filling its URL, credentials, and blog image folder. Leave unused websites disabled.",
+      "title": "Website 1 · Use this website",
+      "description": "On: Claude can use Website 1. Off: Claude does not see it, and its details below stay saved. To delete it for good, turn this off, clear its fields and Save.",
       "required": false,
       "default": false
     },
     "website_1_label": {
       "type": "string",
-      "title": "Website 1 | Website name",
-      "description": "Friendly name shown to Claude. Its fixed site ID is website-1.",
+      "title": "Website 1 · Name",
+      "description": "A friendly name shown to Claude, for example Company Blog. Its site ID is always website-1.",
       "required": false,
       "default": ""
     },
     "website_1_url": {
       "type": "string",
-      "title": "Website 1 | WordPress URL",
-      "description": "Canonical HTTPS WordPress installation URL, without /wp-admin or /wp-json.",
+      "title": "Website 1 · Website address",
+      "description": "For example https://example.com. Without /wp-admin or /wp-json.",
       "required": false,
       "default": ""
     },
     "website_1_username": {
       "type": "string",
-      "title": "Website 1 | WordPress username",
-      "description": "WordPress account for this website.",
+      "title": "Website 1 · WordPress username",
+      "description": "The WordPress user you log in with. Use an Editor or Administrator to credit posts to other authors.",
       "required": false,
       "default": ""
     },
     "website_1_application_password": {
       "type": "string",
-      "title": "Website 1 | Application Password",
-      "description": "Application Password generated on this website. Enter it here, not in chat.",
+      "title": "Website 1 · Application Password",
+      "description": "Not your login password. In WordPress open Users → Profile → Application Passwords, add one named WP Publisher and paste it here. Revoke it there to cut off access.",
       "required": false,
       "default": "",
       "sensitive": true
     },
     "website_1_image_folder": {
       "type": "directory",
-      "title": "Website 1 | Blog image folder",
-      "description": "Select this website's local blog image folder. Required when this website is enabled.",
+      "title": "Website 1 · Image folder",
+      "description": "The folder on this computer with the images to upload to this website. Needed when the website is on.",
       "required": false
     },
     "website_1_read_only": {
       "type": "boolean",
-      "title": "Website 1 | Read-only",
-      "description": "Only reading tools work on this website (for audits). Every tool that would change anything is refused before it reaches WordPress.",
+      "title": "Website 1 · Read only",
+      "description": "On: Claude can read this website but never change it (good for live client sites).",
       "required": false,
       "default": false
     },
     "website_2_enabled": {
       "type": "boolean",
-      "title": "Enable website 2",
-      "description": "Turn on Website 2 after filling its URL, credentials, and blog image folder. Leave unused websites disabled.",
+      "title": "Website 2 · Use this website",
+      "description": "On: Claude can use Website 2. Off: Claude does not see it, and its details below stay saved. To delete it for good, turn this off, clear its fields and Save.",
       "required": false,
       "default": false
     },
     "website_2_label": {
       "type": "string",
-      "title": "Website 2 | Website name",
-      "description": "Friendly name shown to Claude. Its fixed site ID is website-2.",
+      "title": "Website 2 · Name",
+      "description": "A friendly name shown to Claude, for example Company Blog. Its site ID is always website-2.",
       "required": false,
       "default": ""
     },
     "website_2_url": {
       "type": "string",
-      "title": "Website 2 | WordPress URL",
-      "description": "Canonical HTTPS WordPress installation URL, without /wp-admin or /wp-json.",
+      "title": "Website 2 · Website address",
+      "description": "For example https://example.com. Without /wp-admin or /wp-json.",
       "required": false,
       "default": ""
     },
     "website_2_username": {
       "type": "string",
-      "title": "Website 2 | WordPress username",
-      "description": "WordPress account for this website.",
+      "title": "Website 2 · WordPress username",
+      "description": "The WordPress user you log in with. Use an Editor or Administrator to credit posts to other authors.",
       "required": false,
       "default": ""
     },
     "website_2_application_password": {
       "type": "string",
-      "title": "Website 2 | Application Password",
-      "description": "Application Password generated on this website. Enter it here, not in chat.",
+      "title": "Website 2 · Application Password",
+      "description": "Not your login password. In WordPress open Users → Profile → Application Passwords, add one named WP Publisher and paste it here. Revoke it there to cut off access.",
       "required": false,
       "default": "",
       "sensitive": true
     },
     "website_2_image_folder": {
       "type": "directory",
-      "title": "Website 2 | Blog image folder",
-      "description": "Select this website's local blog image folder. Required when this website is enabled.",
+      "title": "Website 2 · Image folder",
+      "description": "The folder on this computer with the images to upload to this website. Needed when the website is on.",
       "required": false
     },
     "website_2_read_only": {
       "type": "boolean",
-      "title": "Website 2 | Read-only",
-      "description": "Only reading tools work on this website (for audits). Every tool that would change anything is refused before it reaches WordPress.",
+      "title": "Website 2 · Read only",
+      "description": "On: Claude can read this website but never change it (good for live client sites).",
       "required": false,
       "default": false
     },
     "website_3_enabled": {
       "type": "boolean",
-      "title": "Enable website 3",
-      "description": "Turn on Website 3 after filling its URL, credentials, and blog image folder. Leave unused websites disabled.",
+      "title": "Website 3 · Use this website",
+      "description": "On: Claude can use Website 3. Off: Claude does not see it, and its details below stay saved. To delete it for good, turn this off, clear its fields and Save.",
       "required": false,
       "default": false
     },
     "website_3_label": {
       "type": "string",
-      "title": "Website 3 | Website name",
-      "description": "Friendly name shown to Claude. Its fixed site ID is website-3.",
+      "title": "Website 3 · Name",
+      "description": "A friendly name shown to Claude, for example Company Blog. Its site ID is always website-3.",
       "required": false,
       "default": ""
     },
     "website_3_url": {
       "type": "string",
-      "title": "Website 3 | WordPress URL",
-      "description": "Canonical HTTPS WordPress installation URL, without /wp-admin or /wp-json.",
+      "title": "Website 3 · Website address",
+      "description": "For example https://example.com. Without /wp-admin or /wp-json.",
       "required": false,
       "default": ""
     },
     "website_3_username": {
       "type": "string",
-      "title": "Website 3 | WordPress username",
-      "description": "WordPress account for this website.",
+      "title": "Website 3 · WordPress username",
+      "description": "The WordPress user you log in with. Use an Editor or Administrator to credit posts to other authors.",
       "required": false,
       "default": ""
     },
     "website_3_application_password": {
       "type": "string",
-      "title": "Website 3 | Application Password",
-      "description": "Application Password generated on this website. Enter it here, not in chat.",
+      "title": "Website 3 · Application Password",
+      "description": "Not your login password. In WordPress open Users → Profile → Application Passwords, add one named WP Publisher and paste it here. Revoke it there to cut off access.",
       "required": false,
       "default": "",
       "sensitive": true
     },
     "website_3_image_folder": {
       "type": "directory",
-      "title": "Website 3 | Blog image folder",
-      "description": "Select this website's local blog image folder. Required when this website is enabled.",
+      "title": "Website 3 · Image folder",
+      "description": "The folder on this computer with the images to upload to this website. Needed when the website is on.",
       "required": false
     },
     "website_3_read_only": {
       "type": "boolean",
-      "title": "Website 3 | Read-only",
-      "description": "Only reading tools work on this website (for audits). Every tool that would change anything is refused before it reaches WordPress.",
+      "title": "Website 3 · Read only",
+      "description": "On: Claude can read this website but never change it (good for live client sites).",
       "required": false,
       "default": false
     },
     "website_4_enabled": {
       "type": "boolean",
-      "title": "Enable website 4",
-      "description": "Turn on Website 4 after filling its URL, credentials, and blog image folder. Leave unused websites disabled.",
+      "title": "Website 4 · Use this website",
+      "description": "On: Claude can use Website 4. Off: Claude does not see it, and its details below stay saved. To delete it for good, turn this off, clear its fields and Save.",
       "required": false,
       "default": false
     },
     "website_4_label": {
       "type": "string",
-      "title": "Website 4 | Website name",
-      "description": "Friendly name shown to Claude. Its fixed site ID is website-4.",
+      "title": "Website 4 · Name",
+      "description": "A friendly name shown to Claude, for example Company Blog. Its site ID is always website-4.",
       "required": false,
       "default": ""
     },
     "website_4_url": {
       "type": "string",
-      "title": "Website 4 | WordPress URL",
-      "description": "Canonical HTTPS WordPress installation URL, without /wp-admin or /wp-json.",
+      "title": "Website 4 · Website address",
+      "description": "For example https://example.com. Without /wp-admin or /wp-json.",
       "required": false,
       "default": ""
     },
     "website_4_username": {
       "type": "string",
-      "title": "Website 4 | WordPress username",
-      "description": "WordPress account for this website.",
+      "title": "Website 4 · WordPress username",
+      "description": "The WordPress user you log in with. Use an Editor or Administrator to credit posts to other authors.",
       "required": false,
       "default": ""
     },
     "website_4_application_password": {
       "type": "string",
-      "title": "Website 4 | Application Password",
-      "description": "Application Password generated on this website. Enter it here, not in chat.",
+      "title": "Website 4 · Application Password",
+      "description": "Not your login password. In WordPress open Users → Profile → Application Passwords, add one named WP Publisher and paste it here. Revoke it there to cut off access.",
       "required": false,
       "default": "",
       "sensitive": true
     },
     "website_4_image_folder": {
       "type": "directory",
-      "title": "Website 4 | Blog image folder",
-      "description": "Select this website's local blog image folder. Required when this website is enabled.",
+      "title": "Website 4 · Image folder",
+      "description": "The folder on this computer with the images to upload to this website. Needed when the website is on.",
       "required": false
     },
     "website_4_read_only": {
       "type": "boolean",
-      "title": "Website 4 | Read-only",
-      "description": "Only reading tools work on this website (for audits). Every tool that would change anything is refused before it reaches WordPress.",
+      "title": "Website 4 · Read only",
+      "description": "On: Claude can read this website but never change it (good for live client sites).",
       "required": false,
       "default": false
     },
     "website_5_enabled": {
       "type": "boolean",
-      "title": "Enable website 5",
-      "description": "Turn on Website 5 after filling its URL, credentials, and blog image folder. Leave unused websites disabled.",
+      "title": "Website 5 · Use this website",
+      "description": "On: Claude can use Website 5. Off: Claude does not see it, and its details below stay saved. To delete it for good, turn this off, clear its fields and Save.",
       "required": false,
       "default": false
     },
     "website_5_label": {
       "type": "string",
-      "title": "Website 5 | Website name",
-      "description": "Friendly name shown to Claude. Its fixed site ID is website-5.",
+      "title": "Website 5 · Name",
+      "description": "A friendly name shown to Claude, for example Company Blog. Its site ID is always website-5.",
       "required": false,
       "default": ""
     },
     "website_5_url": {
       "type": "string",
-      "title": "Website 5 | WordPress URL",
-      "description": "Canonical HTTPS WordPress installation URL, without /wp-admin or /wp-json.",
+      "title": "Website 5 · Website address",
+      "description": "For example https://example.com. Without /wp-admin or /wp-json.",
       "required": false,
       "default": ""
     },
     "website_5_username": {
       "type": "string",
-      "title": "Website 5 | WordPress username",
-      "description": "WordPress account for this website.",
+      "title": "Website 5 · WordPress username",
+      "description": "The WordPress user you log in with. Use an Editor or Administrator to credit posts to other authors.",
       "required": false,
       "default": ""
     },
     "website_5_application_password": {
       "type": "string",
-      "title": "Website 5 | Application Password",
-      "description": "Application Password generated on this website. Enter it here, not in chat.",
+      "title": "Website 5 · Application Password",
+      "description": "Not your login password. In WordPress open Users → Profile → Application Passwords, add one named WP Publisher and paste it here. Revoke it there to cut off access.",
       "required": false,
       "default": "",
       "sensitive": true
     },
     "website_5_image_folder": {
       "type": "directory",
-      "title": "Website 5 | Blog image folder",
-      "description": "Select this website's local blog image folder. Required when this website is enabled.",
+      "title": "Website 5 · Image folder",
+      "description": "The folder on this computer with the images to upload to this website. Needed when the website is on.",
       "required": false
     },
     "website_5_read_only": {
       "type": "boolean",
-      "title": "Website 5 | Read-only",
-      "description": "Only reading tools work on this website (for audits). Every tool that would change anything is refused before it reaches WordPress.",
+      "title": "Website 5 · Read only",
+      "description": "On: Claude can read this website but never change it (good for live client sites).",
       "required": false,
       "default": false
     },
@@ -533,5 +533,6 @@
   "repository": {
     "type": "git",
     "url": "https://github.com/thejayant/MKT-WP-Publisher.git"
-  }
+  },
+  "long_description": "Draft, schedule and publish posts, pages and WooCommerce products on up to 5 WordPress websites from Claude, with Yoast SEO, Rank Math, All in One SEO or SEOPress fields. New posts are always drafts; nothing goes live without your approval.\n\n**Add a website:** fill a Website 1–5 group (name, address, username, Application Password, image folder), turn on **Use this website**, Save, then restart the extension.\n**Remove a website:** turn off **Use this website** (its details stay saved for later), or also clear its fields to delete them, then Save and restart.\n**Read only:** turn it on for a website Claude may read but never change.\n\nCreate the Application Password in WordPress under Users → Profile → Application Passwords. Docs: https://thejayant.in/wp-publisher"
 }
