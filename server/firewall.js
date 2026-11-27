@@ -10,8 +10,12 @@
 // marked with backticks. `reference` is the product's own request ID (Cloudflare Ray ID, Sucuri block ID...),
 // which the owner needs to find the event in their dashboard. Never includes credentials.
 
-// Matches the Cloudflare WAF rule expression for the WordPress REST API, in both URL forms.
-const CLOUDFLARE_RULE = '(starts_with(http.request.uri.path, "/wp-json/") or http.request.uri.query contains "rest_route=")';
+// The WordPress REST API, in both URL forms (pretty permalinks and ?rest_route=), as a Cloudflare rule expression.
+const REST_API_EXPRESSION = '(starts_with(http.request.uri.path, "/wp-json/") or http.request.uri.query contains "rest_route=")';
+// The skip rule only matches WP Publisher's own requests, and never skips managed WAF rules: the REST API of every
+// other visitor keeps all of its protection. (Matching the User-Agent alone could be imitated, which is why the
+// rule only skips bot checks and rate limits, not the managed rules that stop exploits.)
+const CLOUDFLARE_RULE = REST_API_EXPRESSION + ' and http.user_agent contains "WP-Publisher/"';
 const MAX_SCAN = 64 * 1024;
 
 const header = (headers, name) => {
@@ -23,8 +27,8 @@ const clean = value => String(value).replace(/[^A-Za-z0-9_=.:-]/g, '').slice(0, 
 const CLOUDFLARE_STEPS = [
   'Open the Cloudflare dashboard for this domain, then Security → Events. Search for the Ray ID to see which feature blocked the request.',
   'If it was Bot Fight Mode (Security → Bots): turn it off, or on a Pro plan or higher use Super Bot Fight Mode and set Verified bots to Allow.',
-  'Otherwise add a rule: Security → WAF → Custom rules → Create rule. Edit expression: `' + CLOUDFLARE_RULE + '`. Action: Skip, and tick every option offered (all remaining custom rules, rate limiting rules, managed rules, Super Bot Fight Mode, Security Level, Browser Integrity Check). Deploy it and move it to the top.',
-  'Every request still needs a valid Application Password, so this does not open the website to anyone else.',
+  'Otherwise add a rule: Security → WAF → Custom rules → Create rule. Edit expression: `' + CLOUDFLARE_RULE + '`. Action: Skip. Tick "All remaining custom rules", "All rate limiting rules", "All Super Bot Fight Mode rules" (if offered), Browser Integrity Check, Security Level, User Agent Blocking, Zone Lockdown and Hotlink Protection. Leave managed rules on. Deploy it, first in the list.',
+  'The rule only matches WP Publisher\'s requests to the REST API, and every request still needs a valid Application Password, so the website stays protected.',
 ];
 
 // Order matters: the first product whose test matches wins (a CDN in front of a plugin is reported first).
@@ -222,11 +226,11 @@ function explainRestError(status, code, headers, authenticated) {
         kind: 'cached answer',
         summary: 'The answer came from a CDN cache, not from WordPress: an earlier "not logged in" answer was stored and replayed, ignoring the Application Password.',
         steps: [
-          'Cloudflare: Caching → Cache Rules → Create rule. Expression: `' + CLOUDFLARE_RULE + '`. Cache eligibility: Bypass cache. Deploy, then Caching → Configuration → Purge Everything.',
+          'Cloudflare: Caching → Cache Rules → Create rule. Expression: `' + REST_API_EXPRESSION + '`. Cache eligibility: Bypass cache. Deploy it last in the list, then Caching → Configuration → Purge Everything.',
           'If Cloudflare APO (Automatic Platform Optimization) is on, also check its settings; REST API answers must never be cached.',
           'Other CDNs and caching plugins: exclude `/wp-json/` from caching.',
         ],
-        rule: CLOUDFLARE_RULE,
+        rule: REST_API_EXPRESSION,
         ...(header(headers, 'cf-ray') ? {reference: 'Cloudflare Ray ID ' + clean(header(headers, 'cf-ray'))} : {}),
       };
     }
@@ -266,4 +270,4 @@ function describe(diagnosis) {
   return diagnosis.summary + (diagnosis.reference ? ' (' + diagnosis.reference + ')' : '') + ' How to fix: ' + steps;
 }
 
-module.exports = {diagnose, explainRestError, describe, CLOUDFLARE_RULE};
+module.exports = {diagnose, explainRestError, describe, CLOUDFLARE_RULE, REST_API_EXPRESSION};
