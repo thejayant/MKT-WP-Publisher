@@ -2,6 +2,12 @@
 // HTTP client for the WordPress REST API: auth, timeouts, retries, cancellation, error messages,
 // the plain-permalink fallback and the optional debug log.
 
+const {VERSION} = require('./constants.js');
+
+// Sent on every request. Cloudflare (Bot Fight Mode and similar rules) answers requests with no User-Agent from
+// cloud servers with a 403 "Just a moment..." challenge page, so the REST API never sees them.
+const USER_AGENT = 'WP-Publisher/' + VERSION + ' (WordPress REST API client)';
+
 const DEFAULT_TIMEOUTS = {request: 60000, upload: 180000};
 // Busy shared hosting briefly answers 429/502/503/504. Only reads are retried; a write may already have happened.
 const RETRY_STATUSES = [429, 502, 503, 504];
@@ -131,7 +137,7 @@ function createClient(fetcher, {timeouts = {}, sleep = abortableSleep, log = nul
             method,
             redirect: 'error',
             signal: controller.signal,
-            headers: {Authorization: site.auth, ...(isJsonBody ? {'Content-Type': 'application/json'} : {}), ...headers},
+            headers: {'User-Agent': USER_AGENT, Accept: 'application/json', Authorization: site.auth, ...(isJsonBody ? {'Content-Type': 'application/json'} : {}), ...headers},
             body: body === undefined ? undefined : isJsonBody ? JSON.stringify(body) : body,
           });
         } catch (error) {
@@ -177,6 +183,9 @@ function createClient(fetcher, {timeouts = {}, sleep = abortableSleep, log = nul
         plainSites.add(site.site_url);
         ({response, data, parsed} = retry);
       }
+    }
+    if (!response.ok && !parsed && /challenge/i.test(response.headers?.get?.('cf-mitigated') || '')) {
+      throw Object.assign(new Error('WordPress HTTP ' + response.status + ': Cloudflare blocked the request with a bot challenge before it reached WordPress. In Cloudflare, add a WAF rule to skip Bot Fight Mode and challenges for paths starting with /wp-json/, or turn Bot Fight Mode off. For a write, check the site before retrying.'), {status: response.status});
     }
     if (!response.ok && !parsed) {
       throw Object.assign(new Error('WordPress HTTP ' + response.status + ' returned a non-JSON page instead of a REST API error. A firewall, CDN (such as Cloudflare), hosting security rule, or security plugin may be blocking the request. For a write, check the selected site before retrying; it may have succeeded.'), {status: response.status});
