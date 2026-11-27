@@ -3,6 +3,7 @@
 // the plain-permalink fallback and the optional debug log.
 
 const {VERSION} = require('./constants.js');
+const firewall = require('./firewall.js');
 
 // Sent on every request. Cloudflare (Bot Fight Mode and similar rules) answers requests with no User-Agent from
 // cloud servers with a 403 "Just a moment..." challenge page, so the REST API never sees them.
@@ -91,6 +92,34 @@ function httpError(status, data) {
   return Object.assign(error, {status, code});
 }
 
+const MAX_TEXT = 64 * 1024;
+
+/**
+ * Read a response once: as text when the fetch implementation offers it (so a firewall's HTML page can be
+ * recognised), else as bytes, else through json(). Returns {data, parsed, text}; text is capped at 64 KB.
+ */
+async function readBody(response) {
+  let text;
+  try {
+    if (typeof response.text === 'function') text = await response.text();
+    else if (typeof response.arrayBuffer === 'function') text = Buffer.from(await response.arrayBuffer()).toString('utf8');
+  } catch {
+    return {data: undefined, parsed: false, text: ''};
+  }
+  if (text === undefined) {
+    try {
+      return {data: await response.json(), parsed: true, text: ''};
+    } catch {
+      return {data: undefined, parsed: false, text: ''};
+    }
+  }
+  try {
+    return {data: JSON.parse(text), parsed: true, text: ''};
+  } catch {
+    return {data: undefined, parsed: false, text: text.slice(0, MAX_TEXT)};
+  }
+}
+
 function retryDelay(response, attempt) {
   const seconds = Number(response.headers?.get?.('Retry-After'));
   if (Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds * 1000, MAX_RETRY_AFTER_MS);
@@ -147,17 +176,11 @@ function createClient(fetcher, {timeouts = {}, sleep = abortableSleep, log = nul
           log?.(site.site_id + ' ' + method + ' ' + endpoint.split('?')[0] + ' ' + reason);
           throw new Error('Network request ' + reason + ' [Node ' + process.version + ']. For a write, check the selected WordPress site before retrying; it may have succeeded. Check its canonical HTTPS URL.');
         }
-        let data;
-        let parsed = true;
-        try {
-          data = await response.json();
-        } catch {
-          parsed = false;
-        }
+        const {data, parsed, text} = await readBody(response);
         checkCancelled(signal);
         // Path only: query strings can hold search text, and headers/bodies can hold credentials or content.
         log?.(site.site_id + ' ' + method + ' ' + endpoint.split('?')[0] + ' ' + response.status + (parsed ? '' : ' non-JSON') + ' ' + (Date.now() - started) + 'ms');
-        return {response, data, parsed};
+        return {response, data, parsed, text};
       } finally {
         clearTimeout(timeout);
         signal?.removeEventListener('abort', abort);
@@ -174,18 +197,24 @@ function createClient(fetcher, {timeouts = {}, sleep = abortableSleep, log = nul
       return attempt;
     };
 
-    let {response, data, parsed} = await sendWithRetry(plainSites.has(site.site_url) ? plainUrl(site, endpoint, namespace) : prettyUrl(site, endpoint, namespace));
+    let {response, data, parsed, text} = await sendWithRetry(plainSites.has(site.site_url) ? plainUrl(site, endpoint, namespace) : prettyUrl(site, endpoint, namespace));
     // With plain permalinks /wp-json is not routed: WordPress answers with its HTML 404 page and processes nothing,
     // so retrying once via ?rest_route= is safe even for writes.
     if (!response.ok && !parsed && response.status === 404 && !plainSites.has(site.site_url)) {
       const retry = await sendWithRetry(plainUrl(site, endpoint, namespace));
       if (retry.parsed) {
         plainSites.add(site.site_url);
-        ({response, data, parsed} = retry);
+        ({response, data, parsed, text} = retry);
       }
     }
-    if (!response.ok && !parsed && /challenge/i.test(response.headers?.get?.('cf-mitigated') || '')) {
-      throw Object.assign(new Error('WordPress HTTP ' + response.status + ': Cloudflare blocked the request with a bot challenge before it reached WordPress. In Cloudflare, add a WAF rule to skip Bot Fight Mode and challenges for paths starting with /wp-json/, or turn Bot Fight Mode off. For a write, check the site before retrying.'), {status: response.status});
+    // An HTML page instead of a REST answer: a firewall, CDN or security plugin answered, not WordPress.
+    // A 2xx page (some challenges answer 200 or 202) or a 404 page is only reported when a known product matched.
+    if (!parsed) {
+      const diagnosis = firewall.diagnose({status: response.status, headers: response.headers, body: text});
+      if (diagnosis.id !== 'unknown' || (!response.ok && response.status !== 404)) {
+        const kind = diagnosis.id === 'unknown' ? '' : diagnosis.product + ' (' + diagnosis.kind + ') ';
+        throw Object.assign(new Error('WordPress HTTP ' + response.status + ': ' + (kind ? kind + 'stopped the request before it reached WordPress. ' : '') + firewall.describe(diagnosis) + ' For a write, check the selected site before retrying; it may have succeeded.'), {status: response.status, diagnosis});
+      }
     }
     if (!response.ok && !parsed) {
       throw Object.assign(new Error('WordPress HTTP ' + response.status + ' returned a non-JSON page instead of a REST API error. A firewall, CDN (such as Cloudflare), hosting security rule, or security plugin may be blocking the request. For a write, check the selected site before retrying; it may have succeeded.'), {status: response.status});
@@ -193,7 +222,15 @@ function createClient(fetcher, {timeouts = {}, sleep = abortableSleep, log = nul
     if (!parsed) {
       throw new Error('WordPress returned an unreadable response (HTTP ' + response.status + '). A firewall or security plugin may be altering REST API responses. For a write, check the selected site before retrying; it may have succeeded.');
     }
-    if (!response.ok) throw httpError(response.status, data);
+    if (!response.ok) {
+      const error = httpError(response.status, data);
+      const diagnosis = firewall.explainRestError(response.status, error.code, response.headers, !!site.auth);
+      if (diagnosis) {
+        error.message += ' ' + firewall.describe(diagnosis);
+        error.diagnosis = diagnosis;
+      }
+      throw error;
+    }
     if (meta) {
       for (const [key, header] of [['total', 'X-WP-Total'], ['total_pages', 'X-WP-TotalPages']]) {
         const n = Number(response.headers?.get?.(header));

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Clearer errors when a firewall blocks a website** (`server/firewall.js`, shared with WP Publisher for ChatGPT). When a request gets a block page instead of a REST API answer, the error names the product and lists the steps to fix it in that product. Recognised: Cloudflare (bot challenge, firewall block, rate limit), Sucuri, Wordfence, Imunify360, SiteGround anti-bot, ModSecurity, LiteSpeed bot protection, Akamai, AWS WAF / CloudFront, and the common security plugins. The error includes the product's own reference (for example the Cloudflare Ray ID) and, for Cloudflare, the exact WAF rule expression for the REST API.
+- **WordPress-side causes explained.** A "not logged in" answer despite an Application Password now says why: the web server removed the Authorization header (with the `.htaccess` line that fixes it), or a CDN replayed a cached answer (Cloudflare `cf-cache-status: HIT`, with the cache rule that fixes it). `application_passwords_disabled` errors name the settings that turn Application Passwords off (Wordfence and others).
+- Requests send `User-Agent: WP-Publisher/<version> (WordPress REST API client)` and `Accept: application/json`. A response is read once as text, so a block page can be recognised.
+
 ## MKT WP Publisher 1.9.1
 
 - **Clearer settings.** Every website setting has a shorter name and help text (*Website 1 · Use this website*, *· Name*, *· Website address*, *· Application Password*, *· Image folder*, *· Read only*), including how to add and remove a website and where to create the Application Password. The extension details page explains the same. Setting keys are unchanged, so saved settings carry over.
