@@ -206,4 +206,4 @@ function createClient(fetcher, {timeouts = {}, sleep = abortableSleep, log = nul
   return {request, usesPlainPermalinks: site => plainSites.has(site.site_url)};
 }
 
-module.exports = {createClient, checkCancelled};
+module.exports = {createClient, checkCancelled, USER_AGENT};
