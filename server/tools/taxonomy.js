@@ -3,6 +3,7 @@
 
 const {checkCancelled} = require('../wp-client.js');
 const {decode, paged, checkText} = require('../util.js');
+const {requireHeading, withPageVariable} = require('../bridge.js');
 
 async function listTerms(ctx, args, taxonomy) {
   const page = args.page || 1;
@@ -55,6 +56,7 @@ function termSummary(tax, t) {
     count: t.count,
     link: t.link,
     ...(t.mkt_seo ? {seo: t.mkt_seo} : {}),
+    ...(t.mkt_heading ? {header_title: t.mkt_heading.source === 'none' ? {supported: false} : {supported: true, value: t.mkt_heading.header_title ?? '', source: t.mkt_heading.source, storage: t.mkt_heading.storage || null}} : {}),
   };
 }
 
@@ -77,7 +79,9 @@ module.exports = {
 
   async get_term(ctx, args) {
     const tax = await resolveTaxonomy(ctx, args.taxonomy);
-    return ctx.result(termSummary(tax, await ctx.request(tax.route + '/' + args.term_id + '?context=edit')));
+    const term = await ctx.request(tax.route + '/' + args.term_id + '?context=edit');
+    const {headingsOf} = require('./posts.js');
+    return ctx.result({...termSummary(tax, term), ...(term.mkt_seo || term.mkt_heading ? {headings: headingsOf(decode(term.name), term.mkt_seo, term.mkt_heading)} : {})});
   },
 
   async update_term(ctx, args) {
@@ -86,14 +90,27 @@ module.exports = {
     const {requireSeoPlugin, checkSeoValues} = require('./posts.js');
     const tax = await resolveTaxonomy(ctx, args.taxonomy);
     const body = {};
+    const notes = [];
     for (const key of ['name', 'slug', 'description', 'parent']) if (args[key] !== undefined) body[key] = key === 'name' ? args.name.trim() : args[key];
     if (body.parent !== undefined && !tax.hierarchical) throw new Error('parent applies to hierarchical taxonomies (categories) only.');
     if (args.seo) {
       checkSeoValues(args.seo);
-      await requireSeoPlugin(ctx, tax.route, args.seo, 'categories and tags');
-      body.mkt_seo = args.seo;
+      const plugin = await requireSeoPlugin(ctx, tax.route, args.seo, 'categories and tags');
+      body.mkt_seo = {...args.seo};
+      // Archive pages 2, 3… need the page variable, or they all get page 1's title (duplicate titles in audits).
+      if (args.seo.title !== undefined && args.keep_page_variable !== false) {
+        const kept = withPageVariable(args.seo.title, plugin);
+        if (kept.added) {
+          body.mkt_seo.title = kept.title;
+          notes.push('Added ' + kept.variable + ' to the SEO title so page 2 and later pages of this archive keep their own titles (pass keep_page_variable:false to save it exactly as given).');
+        }
+      }
     }
-    if (!Object.keys(body).length) throw new Error('update_term needs at least one field to change (name, slug, description, parent, seo).');
+    if (args.header_title !== undefined) {
+      await requireHeading(ctx, tax.route, 'categories and tags');
+      body.mkt_heading = {header_title: args.header_title};
+    }
+    if (!Object.keys(body).length) throw new Error('update_term needs at least one field to change (name, slug, description, parent, seo, header_title).');
 
     const current = await ctx.request(tax.route + '/' + args.term_id + '?context=edit');
     if (normalize(args.confirm_name) !== normalize(current.name)) {
@@ -105,11 +122,12 @@ module.exports = {
       if (other) throw new Error('Slug ' + body.slug + ' is already used by ' + tax.slug + ' term ' + other.id + ' ("' + decode(other.name) + '"). Choose another slug.');
     }
     // Sending the name makes WordPress run its normal term save, so SEO plugins refresh their cached data.
-    if (body.mkt_seo && body.name === undefined) body.name = decode(current.name);
+    if ((body.mkt_seo || body.mkt_heading) && body.name === undefined) body.name = decode(current.name);
 
     const saved = await ctx.request(tax.route + '/' + args.term_id, {method: 'POST', body});
     const out = termSummary(tax, saved);
-    const warnings = [];
+    const warnings = [...notes];
+    if (args.header_title !== undefined && (saved.mkt_heading?.header_title ?? null) !== args.header_title.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim()) warnings.push('WordPress did not confirm the Header Title as sent. Check it with get_term.');
     if (args.seo && !saved.mkt_seo) warnings.push('WordPress did not confirm the SEO fields. Check them in WordPress.');
     if (body.slug !== undefined && saved.slug !== body.slug) warnings.push('WordPress saved the slug as ' + saved.slug + ' instead of ' + body.slug + '.');
     if (body.slug !== undefined && body.slug !== current.slug) warnings.push('The archive URL changed; old links to it may break unless the site redirects them.');

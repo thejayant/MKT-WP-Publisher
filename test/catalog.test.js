@@ -110,8 +110,11 @@ test('update_term: name confirmation, slug check, SEO through the bridge with th
   const r = await makeService(env, m.f)('update_term', {site_id: 'site-a', taxonomy: 'product_cat', term_id: 16, seo: {title: 'Carports | AMB'}, confirm_name: 'Metal Carports', confirm_edit: true});
   assert.equal(m.calls[1].o.method, 'OPTIONS');
   assert.equal(m.calls[3].u, 'https://a.example/wp-json/wp/v2/product_cat/16');
-  assert.deepEqual(JSON.parse(m.calls[3].o.body), {mkt_seo: {title: 'Carports | AMB'}, name: 'Metal Carports'}, 'name re-sent so WordPress runs a normal term save');
-  assert.equal(r.data.seo.title, 'Carports | AMB');
+  assert.deepEqual(JSON.parse(m.calls[3].o.body), {mkt_seo: {title: 'Carports | AMB %%page%%'}, name: 'Metal Carports'}, 'name re-sent so WordPress runs a normal term save; page variable kept for archive pages');
+  assert.match(r.data.warning, /Added %%page%%/);
+  const exact = mock([catTax, bridge, term, {...term, mkt_seo: {plugin: 'yoast', title: 'Carports %%sep%% AMB'}}]);
+  await makeService(env, exact.f)('update_term', {site_id: 'site-a', taxonomy: 'product_cat', term_id: 16, seo: {title: 'Carports %%sep%% AMB'}, keep_page_variable: false, confirm_name: 'Metal Carports', confirm_edit: true});
+  assert.deepEqual(JSON.parse(exact.calls[3].o.body).mkt_seo, {title: 'Carports %%sep%% AMB'}, 'saved exactly with keep_page_variable:false');
 
   const desc = mock([catTax, term, [{id: 16}], {...term, description: '<p>New</p>', slug: 'carports'}]);
   const d = await makeService(env, desc.f)('update_term', {site_id: 'site-a', taxonomy: 'product_cat', term_id: 16, description: '<p>New</p>', slug: 'carports', confirm_name: 'Metal Carports', confirm_edit: true});

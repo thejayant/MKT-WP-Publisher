@@ -11,7 +11,7 @@ const readOnlyEnv = {WP_SITES_JSON: JSON.stringify([{...sites[0], read_only: tru
 
 test('read-only: every writing tool is refused on that website without a single request', async () => {
   const writers = tools.filter(t => !t.annotations.readOnlyHint && t.name !== 'list_sites');
-  assert.equal(writers.length, 17, 'every writing tool is covered');
+  assert.equal(writers.length, 18, 'every writing tool is covered');
   for (const t of writers) {
     const m = mock([]);
     // Arguments only need to pass the schema: required fields with the right types.

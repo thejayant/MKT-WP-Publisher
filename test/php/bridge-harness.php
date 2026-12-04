@@ -109,7 +109,7 @@ function get_term_meta( $id, $key, $single = false ) {
 	return $GLOBALS['wp']['term_meta'][ $id ][ $key ] ?? '';
 }
 function update_term_meta( $id, $key, $value ) {
-	$GLOBALS['wp']['term_meta'][ $id ][ $key ] = stripslashes( $value );
+	$GLOBALS['wp']['term_meta'][ $id ][ $key ] = harness_unslash( $value );
 	return true;
 }
 function delete_term_meta( $id, $key ) {
@@ -195,7 +195,12 @@ function wp_slash( $value ) {
 	return is_array( $value ) ? array_map( 'wp_slash', $value ) : ( is_string( $value ) ? addslashes( $value ) : $value );
 }
 function sanitize_text_field( $text ) {
-	return trim( preg_replace( '/[\r\n\t ]+/', ' ', strip_tags( (string) $text ) ) );
+	// Like WordPress: percent-encoded octets are removed too (this is what cut Yoast variables such as %%category%%).
+	$text = strip_tags( (string) $text );
+	while ( preg_match( '/%[a-f0-9]{2}/i', $text, $match ) ) {
+		$text = str_replace( $match[0], '', $text );
+	}
+	return trim( preg_replace( '/[\r\n\t ]+/', ' ', $text ) );
 }
 function esc_url_raw( $url, $protocols = null ) {
 	return preg_match( '#^https?://\S+$#i', $url ) ? $url : '';
@@ -504,6 +509,7 @@ class Harness_WPDB {
 	/** @var array<int,array> Rows of wp_aioseo_posts by post_id; null when the table does not exist. */
 	public $aioseo = array();
 	public $fail   = false;
+	public $queries = array();
 	public function esc_like( $text ) {
 		return addcslashes( $text, '_%\\' );
 	}
@@ -514,6 +520,25 @@ class Harness_WPDB {
 		return $query;
 	}
 	public function get_var( $query ) {
+		// Theme heading detection: is a meta key (or a per-term option) in use anywhere?
+		if ( preg_match( "/FROM `wp_(postmeta|termmeta|options)` WHERE (?:meta_key = |option_name LIKE )'([^']*)'/", $query, $m ) ) {
+			$this->queries[] = $m[1] . ':' . $m[2];
+			if ( 'options' === $m[1] ) {
+				$prefix = str_replace( array( '\\_', '%' ), array( '_', '' ), $m[2] );
+				foreach ( array_keys( $GLOBALS['wp']['options'] ?? array() ) as $name ) {
+					if ( 0 === strpos( $name, $prefix ) ) {
+						return $name;
+					}
+				}
+				return null;
+			}
+			foreach ( $GLOBALS['wp'][ 'postmeta' === $m[1] ? 'meta' : 'term_meta' ] ?? array() as $values ) {
+				if ( array_key_exists( $m[2], $values ) ) {
+					return $m[2];
+				}
+			}
+			return null;
+		}
 		return null === $this->aioseo ? null : 'wp_aioseo_posts';
 	}
 	public function get_row( $query, $output ) {
@@ -652,7 +677,7 @@ switch ( $scenario ) {
 		foreach ( array( 'attachment', 'nav_menu', 'post_format', 'wp_pattern_category' ) as $type ) {
 			check( ! isset( $GLOBALS['wp']['fields'][ $type ] ), "no field on internal $type" );
 		}
-		check( array( '1.5.0' ) === field( 'product_cat' )['schema']['properties']['version']['enum'], 'term schema reports version' );
+		check( array( '1.6.0' ) === field( 'product_cat' )['schema']['properties']['version']['enum'], 'term schema reports version' );
 		check( array( 'show_ui' => true, 'show_in_rest' => true ) === $GLOBALS['wp']['taxonomy_query'], 'taxonomies chosen by show_ui + show_in_rest, not public (tags can be non-public)' );
 		// A product update is saved early, like posts.
 		check( true === rest_update( 9329, array( 'title' => 'Product SEO' ), 'product' ), 'product update ok' );
@@ -733,7 +758,7 @@ switch ( $scenario ) {
 		boot_rest();
 		$schema = field()['schema'];
 		check( array( 'none' ) === $schema['properties']['plugin']['enum'], 'advertises plugin none' );
-		check( array( '1.5.0' ) === $schema['properties']['version']['enum'], 'advertises version' );
+		check( array( '1.6.0' ) === $schema['properties']['version']['enum'], 'advertises version' );
 		$value = call_user_func( field()['get_callback'], array( 'id' => 5 ) );
 		check( 'none' === $value['plugin'] && '' === $value['title'], 'get works without an SEO plugin' );
 		check( true === rest_update( 5, array( 'title' => 'T' ) ), 'update is a harmless no-op' );
@@ -760,7 +785,7 @@ switch ( $scenario ) {
 		call_user_func( $cb, array( 'title' => 'Fresh' ), (object) array( 'ID' => 8 ) );
 		check( 'Fresh' === $GLOBALS['wp']['meta'][8]['_yoast_wpseo_title'], 'new post saved by update_callback' );
 		$value = call_user_func( field()['get_callback'], array( 'id' => 7 ) );
-		check( 'New title' === $value['title'] && 'yoast' === $value['plugin'] && '1.5.0' === $value['version'], 'read back' );
+		check( 'New title' === $value['title'] && 'yoast' === $value['plugin'] && '1.6.0' === $value['version'], 'read back' );
 		break;
 
 	case 'rank-math-with-hostile-autoloader':
@@ -873,11 +898,11 @@ switch ( $scenario ) {
 		require $plugin;
 		boot_rest();
 		$schema = $GLOBALS['wp']['fields']['page']['mkt_fields']['schema'];
-		check( array( 'acf' ) === $schema['properties']['source']['enum'] && array( '1.5.0' ) === $schema['properties']['version']['enum'], 'schema advertises ACF and the bridge version' );
+		check( array( 'acf' ) === $schema['properties']['source']['enum'] && array( '1.6.0' ) === $schema['properties']['version']['enum'], 'schema advertises ACF and the bridge version' );
 		check( null === read_fields( 2549, 'page', false ), 'not computed for requests that do not ask for it (editor, other clients)' );
 		$f      = read_fields( 2549, 'page' );
 		$screen = end( $GLOBALS['acf']['screens'] );
-		check( 'acf' === $f['source'] && '6.3.5' === $f['acf_version'] && '1.5.0' === $f['version'], 'source and versions' );
+		check( 'acf' === $f['source'] && '6.3.5' === $f['acf_version'] && '1.6.0' === $f['version'], 'source and versions' );
 		check( 2549 === $screen['post_id'] && 'page' === $screen['post_type'], "ACF's location rules get the post and its type" );
 		$fields = $f['fields'];
 		check( 'Steel Buildings Virginia' === $fields['hero_title']['value'] && 'text' === $fields['hero_title']['type'] && true === $fields['hero_title']['writable'], 'simple field' );
@@ -1055,7 +1080,7 @@ switch ( $scenario ) {
 		require $plugin;
 		boot_rest();
 		$field = $GLOBALS['wp']['fields']['page']['mkt_elementor'];
-		check( array( 'elementor' ) === $field['schema']['properties']['source']['enum'] && array( '1.5.0' ) === $field['schema']['properties']['version']['enum'], 'schema advertises Elementor and the bridge version' );
+		check( array( 'elementor' ) === $field['schema']['properties']['source']['enum'] && array( '1.6.0' ) === $field['schema']['properties']['version']['enum'], 'schema advertises Elementor and the bridge version' );
 		check( isset( $GLOBALS['wp']['fields']['post']['mkt_elementor'] ), 'on posts too' );
 		$GLOBALS['wp']['meta'][10] = array(
 			'_elementor_edit_mode'     => 'builder',
@@ -1135,7 +1160,7 @@ switch ( $scenario ) {
 		check( is_wp_error( rest_update_elementor( 20, array( 'elements' => $html ) ) ), 'HTML widget refused' );
 		// Only read-only parts, or null: nothing to do.
 		$count = count( $GLOBALS['elementor']['saves'] );
-		check( true === rest_update_elementor( 20, array( 'source' => 'elementor', 'version' => '1.5.0' ) ) && true === rest_update_elementor( 20, null ), 'read-only parts ignored' );
+		check( true === rest_update_elementor( 20, array( 'source' => 'elementor', 'version' => '1.6.0' ) ) && true === rest_update_elementor( 20, null ), 'read-only parts ignored' );
 		check( count( $GLOBALS['elementor']['saves'] ) === $count, 'nothing saved' );
 		break;
 
@@ -1235,7 +1260,7 @@ switch ( $scenario ) {
 		check( 'County wording' === $added['label'] && ! isset( $added['content'] ) && hash( 'sha256', $content ) === $added['content_sha256'], 'label cleaned, content not echoed' );
 		check( 1 === count( $added['summary'] ) && 300 === strlen( $added['summary'][0]['before'] ), 'summary clipped' );
 		$listed = MKT_SEO_Bridge::queue_list( new WP_REST_Request( array( 'id' => 5, 'content' => '1' ) ) );
-		check( '1.5.0' === $listed['version'] && $content === $listed['items'][0]['content'], 'content survives storage byte for byte (backslashes included)' );
+		check( '1.6.0' === $listed['version'] && $content === $listed['items'][0]['content'], 'content survives storage byte for byte (backslashes included)' );
 		check( ! isset( MKT_SEO_Bridge::queue_list( new WP_REST_Request( array( 'id' => 5 ) ) )['items'][0]['content'] ), 'content only on request' );
 		foreach ( array( array( 'content' => '' ), array( 'content' => 'x', 'base_modified_gmt' => 'yesterday' ), array( 'content' => str_repeat( 'x', 2097153 ), 'base_modified_gmt' => '2026-10-20T10:00:00' ) ) as $bad ) {
 			check( is_wp_error( MKT_SEO_Bridge::queue_add( new WP_REST_Request( array( 'id' => 5 ) + $bad ) ) ), 'bad input refused' );
@@ -1273,7 +1298,7 @@ switch ( $scenario ) {
 		$GLOBALS['wp']['screen'] = (object) array( 'base' => 'post', 'post_type' => 'page' );
 		do_action( 'enqueue_block_editor_assets' );
 		$script = $GLOBALS['wp']['scripts']['mkt-editor-queue'] ?? null;
-		check( $script && false !== strpos( $script['src'], 'assets/editor-queue.js' ) && '1.5.0' === $script['ver'], 'script enqueued' );
+		check( $script && false !== strpos( $script['src'], 'assets/editor-queue.js' ) && '1.6.0' === $script['ver'], 'script enqueued' );
 		check( array( 'wp-api-fetch', 'wp-blocks', 'wp-data', 'wp-editor', 'wp-notices' ) === $script['deps'], 'dependencies' );
 		check( false !== strpos( $GLOBALS['wp']['inline']['mkt-editor-queue'], '"route":"\/mkt-seo-bridge\/v1\/editor-queue\/"' ), 'route passed to the script' );
 		check( is_file( dirname( $plugin ) . '/assets/editor-queue.js' ), 'script file ships with the plugin' );
@@ -1288,6 +1313,96 @@ switch ( $scenario ) {
 		$GLOBALS['wp']['can_edit'] = false;
 		do_action( 'enqueue_block_editor_assets' );
 		check( empty( $GLOBALS['wp']['scripts'] ), 'not for accounts that cannot edit' );
+		break;
+
+	case 'heading-bunch-post':
+		$GLOBALS['wp']['types'] = array( 'post', 'page' );
+		$GLOBALS['wp']['meta'][12]['_bunch_header_settings'] = array( 'header_title' => '', 'breadcrumb' => 'on', 'header_img' => 'https://a.example/b.jpg' );
+		$GLOBALS['wp']['meta'][13] = array();
+		require $plugin;
+		boot_rest();
+		$heading = $GLOBALS['wp']['fields']['page']['mkt_heading'];
+		check( 'bunch' === $heading['schema']['properties']['source']['enum'][0], 'source advertised in the schema' );
+		check( '1.6.0' === $heading['schema']['properties']['version']['enum'][0], 'version advertised' );
+		$read = call_user_func( $heading['get_callback'], array( 'id' => 12 ) );
+		check( '' === $read['header_title'] && '_bunch_header_settings[header_title]' === $read['storage'] && true === $read['has_settings'], 'empty heading read' );
+		$args = $heading['schema']['arg_options'];
+		check( true === call_user_func( $args['validate_callback'], array( 'header_title' => 'Metal Carports', 'source' => 'x', 'storage' => 'y' ) ), 'read-only parts accepted' );
+		check( is_wp_error( call_user_func( $args['validate_callback'], array( 'header_title' => str_repeat( 'x', 301 ) ) ) ), 'too long refused' );
+		check( is_wp_error( call_user_func( $args['validate_callback'], array( 'header_title' => 5 ) ) ), 'non-string refused' );
+		check( null === call_user_func( $args['sanitize_callback'], array( 'source' => 'bunch' ) ), 'nothing to write without header_title' );
+		$clean = call_user_func( $args['sanitize_callback'], array( 'header_title' => 'Metal <b>Carports</b> & "More"', 'source' => 'x' ) );
+		check( true === call_user_func( $heading['update_callback'], $clean, (object) array( 'ID' => 12 ) ), 'saved' );
+		$stored = $GLOBALS['wp']['meta'][12]['_bunch_header_settings'];
+		check( 'Metal Carports & "More"' === $stored['header_title'], 'heading saved as plain text' );
+		check( 'on' === $stored['breadcrumb'] && 'https://a.example/b.jpg' === $stored['header_img'] && 3 === count( $stored ), 'breadcrumb and sibling settings kept' );
+		// A post without settings yet gets an array with only the heading.
+		check( true === call_user_func( $heading['update_callback'], array( 'header_title' => 'New' ), (object) array( 'ID' => 13 ) ), 'new settings saved' );
+		check( array( 'header_title' => 'New' ) === $GLOBALS['wp']['meta'][13]['_bunch_header_settings'], 'only the heading created' );
+		// Corrupt (non-array) settings are never overwritten.
+		$GLOBALS['wp']['meta'][14]['_bunch_header_settings'] = 'garbage';
+		$error = call_user_func( $heading['update_callback'], array( 'header_title' => 'X' ), (object) array( 'ID' => 14 ) );
+		check( is_wp_error( $error ) && 'mkt_heading_unreadable' === $error->get_error_code() && 'garbage' === $GLOBALS['wp']['meta'][14]['_bunch_header_settings'], 'unexpected format left alone' );
+		$GLOBALS['wp']['can_edit'] = false;
+		check( null === call_user_func( $heading['get_callback'], array( 'id' => 12 ) ), 'hidden without permission' );
+		check( is_wp_error( call_user_func( $heading['update_callback'], array( 'header_title' => 'Y' ), (object) array( 'ID' => 12 ) ) ), 'refused without permission' );
+		check( 'Metal Carports & "More"' === $GLOBALS['wp']['meta'][12]['_bunch_header_settings']['header_title'], 'unchanged after refusal' );
+		break;
+
+	case 'heading-bunch-term':
+		$GLOBALS['wp']['taxonomies'] = array( 'category', 'post_tag' );
+		$GLOBALS['wp']['term_meta'][7]['_bunch_category_settings'] = array( 'header_title' => 'Old', 'sidebar' => 'blog' );
+		$GLOBALS['wp']['options']['_bunch_category_settings_9'] = serialize( array( 'header_title' => 'Legacy', 'layout' => 'full' ) );
+		require $plugin;
+		boot_rest();
+		$heading = $GLOBALS['wp']['fields']['category']['mkt_heading'];
+		check( 'bunch' === $heading['schema']['properties']['source']['enum'][0], 'term source advertised' );
+		check( isset( $GLOBALS['wp']['fields']['tag']['mkt_heading'] ), 'tags use the "tag" schema name' );
+		$read = call_user_func( $heading['get_callback'], array( 'id' => 7, 'taxonomy' => 'category' ) );
+		check( 'Old' === $read['header_title'] && '_bunch_category_settings[header_title]' === $read['storage'], 'term meta heading read' );
+		check( true === call_user_func( $heading['update_callback'], array( 'header_title' => 'Storage Buildings' ), (object) array( 'term_id' => 7, 'taxonomy' => 'category' ) ), 'term saved' );
+		check( array( 'header_title' => 'Storage Buildings', 'sidebar' => 'blog' ) === $GLOBALS['wp']['term_meta'][7]['_bunch_category_settings'], 'term siblings kept' );
+		// Older themes keep per-term settings in an option; that storage is read and written in place.
+		$legacy = call_user_func( $heading['get_callback'], array( 'id' => 9, 'taxonomy' => 'category' ) );
+		check( 'Legacy' === $legacy['header_title'] && 'option _bunch_category_settings_9[header_title]' === $legacy['storage'], 'option storage read' );
+		call_user_func( $heading['update_callback'], array( 'header_title' => 'Barns' ), (object) array( 'term_id' => 9, 'taxonomy' => 'category' ) );
+		check( array( 'header_title' => 'Barns', 'layout' => 'full' ) === $GLOBALS['wp']['options']['_bunch_category_settings_9'], 'option storage written in place' );
+		check( ! isset( $GLOBALS['wp']['term_meta'][9] ), 'no duplicate term meta created' );
+		break;
+
+	case 'seo-variables':
+		$GLOBALS['wp']['taxonomies'] = array( 'category' );
+		$GLOBALS['wp']['terms'][4]  = (object) array( 'term_id' => 4, 'taxonomy' => 'category' );
+		define( 'WPSEO_VERSION', '25.0' );
+		require $plugin;
+		boot_rest();
+		check( true === rest_update( 30, array( 'title' => '%%title%% %%sep%% %%category%% %%date%% %%page%%', 'description' => 'Sheds for %%ct_city%% <b>today</b>' ) ), 'post saved' );
+		check( '%%title%% %%sep%% %%category%% %%date%% %%page%%' === $GLOBALS['wp']['meta'][30]['_yoast_wpseo_title'], 'Yoast variables survive sanitizing' );
+		check( 'Sheds for %%ct_city%% today' === $GLOBALS['wp']['meta'][30]['_yoast_wpseo_metadesc'], 'tags still removed' );
+		rest_update_term( 4, 'category', array( 'title' => '%%term_title%% Archives %%page%% %%sep%% %%sitename%%', 'description' => '%%category_description%%' ) );
+		check( '%%category_description%%' === $GLOBALS['wp']['options']['wpseo_taxonomy_meta']['category'][4]['wpseo_desc'], 'term variables survive' );
+		check( 'Garage %customfield(size)% plans' === MKT_SEO_Bridge::seo_text( 'Garage %customfield(size)% plans' ), 'Rank Math variables with arguments' );
+		break;
+
+	case 'heading-none':
+		$GLOBALS['wp']['meta'][3]['_some_other'] = 'x';
+		require $plugin;
+		boot_rest();
+		$heading = $GLOBALS['wp']['fields']['post']['mkt_heading'];
+		check( 'none' === $heading['schema']['properties']['source']['enum'][0], 'no source on other themes' );
+		$read = call_user_func( $heading['get_callback'], array( 'id' => 3 ) );
+		check( 'none' === $read['source'] && '' === $read['header_title'], 'read without a source' );
+		$error = call_user_func( $heading['update_callback'], array( 'header_title' => 'X' ), (object) array( 'ID' => 3 ) );
+		check( is_wp_error( $error ) && 'mkt_heading_unsupported' === $error->get_error_code(), 'write refused without a source' );
+		check( array( '_some_other' => 'x' ) === $GLOBALS['wp']['meta'][3], 'nothing written' );
+		// A filter adds another theme's setting; a forced source wins over detection.
+		add_filter( 'mkt_seo_bridge_heading_sources', function ( $sources ) {
+			$sources['mytheme'] = array( 'name' => 'My theme', 'post' => array( 'meta' => '_page_opts', 'key' => 'page_title' ), 'term' => array( 'meta' => 5 ) );
+			$sources['Bad ID']  = array( 'post' => array( 'meta' => 'x', 'key' => 'y' ) );
+			return $sources;
+		} );
+		$sources = MKT_SEO_Bridge::heading_sources();
+		check( isset( $sources['mytheme']['post'] ) && ! isset( $sources['mytheme']['term'] ) && ! isset( $sources['Bad ID'] ), 'filtered sources checked' );
 		break;
 
 	default:

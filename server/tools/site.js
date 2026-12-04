@@ -38,6 +38,7 @@ const PLUGINS = [
 ];
 // Themes that are page builders themselves (matched on the parent theme's folder).
 const {parse, entries} = require('../blocks.js');
+const {BRIDGE_LATEST, compareVersions} = require('../bridge.js');
 
 const BUILDER_THEMES = {divi: 'Divi', bricks: 'Bricks', avada: 'Avada Fusion Builder', oxygen: 'Oxygen'};
 const INTERNAL_TYPES = new Set(['attachment', 'nav_menu_item', 'wp_block', 'wp_template', 'wp_template_part', 'wp_global_styles', 'wp_navigation', 'wp_font_family', 'wp_font_face']);
@@ -152,7 +153,7 @@ module.exports = {
     const bridgeProps = lookups.bridge?.schema?.properties || {};
     const seoProps = bridgeProps.mkt_seo?.properties;
     const bridge = seoProps
-      ? {installed: true, version: seoProps.version?.enum?.[0] || '1.0.0', seo_plugin: seoProps.plugin?.enum?.[0] || 'none', custom_fields: !!bridgeProps.mkt_fields, page_builder_detection: !!bridgeProps.mkt_builder}
+      ? {installed: true, version: seoProps.version?.enum?.[0] || '1.0.0', seo_plugin: seoProps.plugin?.enum?.[0] || 'none', custom_fields: !!bridgeProps.mkt_fields, page_builder_detection: !!bridgeProps.mkt_builder, theme_header_title: bridgeProps.mkt_heading ? bridgeProps.mkt_heading.properties?.source?.enum?.[0] || 'none' : 'needs 1.6.0'}
       : {installed: false};
     const can = lookups.me?.capabilities || {};
     const theme = lookups.theme;
@@ -165,6 +166,8 @@ module.exports = {
     if (theme?.is_block_theme) guidance.push('Block theme: call get_brand_styles and use the theme\'s preset colours and font sizes (slugs) in block attributes instead of fixed values.');
     if (!plugins.seo.length) guidance.push('No SEO plugin detected: the seo fields cannot be set on this site.');
     else if (!bridge.installed) guidance.push('Install the MKT Publisher SEO Bridge plugin to set SEO titles, descriptions, focus keywords and canonical URLs.');
+    else if (compareVersions(bridge.version, BRIDGE_LATEST) < 0) guidance.push('SEO Bridge ' + bridge.version + ' is installed; ' + BRIDGE_LATEST + ' is current. ' + (compareVersions(bridge.version, '1.2.0') < 0 ? 'Category and tag SEO fields need 1.2.0 or later. ' : '') + 'The theme Header Title (often the visible H1) needs 1.6.0. Run check_seo_support before an SEO edit to see what can be changed.');
+    if (bridge.theme_header_title && !['none', 'needs 1.6.0'].includes(bridge.theme_header_title)) guidance.push('The theme has its own Header Title (' + bridge.theme_header_title + '), shown as the H1 instead of the WordPress title. When it is empty the theme falls back to a title, so the H1 can duplicate the <title>. Use header_title in edit tools and check pages with verify_live.');
     if (plugins.multilingual.length) guidance.push('Multilingual plugin active (' + plugins.multilingual.map(p => p.name).join(', ') + '): check which language a post is in before editing it.');
     if (plugins.cache.length) guidance.push('Page cache active (' + plugins.cache.map(p => p.name).join(', ') + '): a published change can take a while to show to visitors until the cache refreshes.');
     guidance.push('Use list_block_types and get_block_type before writing blocks you have not used on this site. Preview changes to live posts with preview_edit (or stage_edit for review in WordPress) before applying them.');

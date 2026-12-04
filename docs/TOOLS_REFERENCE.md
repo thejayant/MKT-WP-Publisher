@@ -442,7 +442,51 @@ Any taxonomy: `category`, `post_tag`, `product_cat`, `product_tag`, or custom. `
   - `confirm_name` must match the current name.
   - A new slug that's taken is refused, and a changed slug warns that the archive URL changed.
   - `parent` is only for hierarchical taxonomies.
-  - `seo` needs SEO Bridge 1.2.0+ (it's checked with `OPTIONS` before anything is saved). When `seo` is sent, the current name is sent as well, so WordPress runs a normal term save and Yoast/Rank Math refresh their cached data.
+  - `seo` needs SEO Bridge 1.2.0+ (it's checked with `OPTIONS` before anything is saved). When `seo` or `header_title` is sent, the current name is sent as well, so WordPress runs a normal term save and Yoast/Rank Math refresh their cached data.
+  - A new `seo.title` without the SEO plugin's page variable gets it added before the separator (Yoast `%%page%%`, Rank Math `%page%`, SEOPress `%%current_pagination%%`) so archive pages 2+ keep distinct titles; the result's `warning` says so. `keep_page_variable: false` saves it exactly.
+  - `header_title` (SEO Bridge 1.6.0+) sets the theme's Header Title of the archive (for Bunch themes `_bunch_category_settings[header_title]`), keeping the other category settings.
+- `get_term` also returns `header_title: {supported, value, source, storage}` and `headings: {wordpress_title, seo_title, header_title, notes?}` when the bridge is installed.
+
+## Theme Header Title
+
+`header_title` (text, may be empty) on `create_draft`, `update_draft`, `edit_published_post`, `preview_edit` and `update_term`. Needs SEO Bridge 1.6.0+, checked with `OPTIONS` before anything is written (`mkt_heading.source` must be a theme, not `none`). `get_post` returns `header_title: {supported, value, source, storage}` and `headings: {wordpress_title, seo_title, header_title, notes?}`; `preview_edit` lists it as field `header_title`. The bridge strips HTML tags, keeps SEO plugin variables, and changes only the heading key in the theme's settings array; a settings value in an unexpected format is refused (`mkt_heading_unreadable`), never overwritten.
+
+## check_seo_support
+
+`check_seo_support(post_type?, taxonomy?)`, read-only. Default targets: `post`, `page`, `category`. Returns `{ bridge: {installed_version, latest_version, update?}, targets: [{ target, route, fields: { wordpress_title, seo_title, meta_description, header_title, focus_keyword, canonical } }], guidance }`; each field is `{editable: true, via}` or `{editable: false, reason}`. Only `OPTIONS` requests are made.
+
+## verify_live
+
+`verify_live(url? | post_id + post_type? | taxonomy + term_id, pages?, expect?: {title, h1, description}, bypass_cache?)`, read-only.
+
+- The URL must be on the selected site (same host or its www twin). Pages are fetched without credentials, with `Cache-Control: no-cache` and (unless `bypass_cache: false`) a random `mkt_verify` query parameter. Redirects are followed up to 5 times on the same site and reported; a redirect to another host stops the check.
+- Per page: `{url, status, redirects?, title, h1[], meta_description, canonical, robots[], x_robots_tag?, problems[]}`. `problems` are `{severity: error|warning|info, code, message}`: `http_status`, `offsite_redirect`, `too_many_redirects`, `redirected`, `missing_title`, `multiple_titles`, `missing_h1`, `multiple_h1`, `h1_same_as_title`, `missing_description`, `multiple_descriptions`, `missing_canonical`, `canonical_elsewhere`, `multiple_canonicals`, `noindex`, `expected_title`, `expected_h1`, `expected_description`; on page 2+ also `paginated_duplicate_title` and `paginated_canonical_to_first`. Expected values containing SEO plugin variables are not compared.
+- Categories and tags (and archive-looking URLs) check 2 pages by default (`pages` 1–5); a 404 on page N ends the list with a note. Scripts are not run, inline SVG `<title>`s and commented-out markup are ignored.
+- Returns `{checked, ok (no errors), summary: {errors, warnings}, pages, note}`.
+
+## plan_seo_fixes
+
+`plan_seo_fixes(rows, keep_page_variable?)`, read-only. `rows` (1–200): `{url, seo_title?, meta_description?, header_title?, wordpress_title?}` (`source` and `note` columns are ignored; others are refused).
+
+- Rows are grouped per URL (scheme, `www`, trailing slash and case ignored). The same value twice is merged; different values for one field make the group `conflict`. `/page/N/` and `?paged=` URLs are folded into their archive.
+- Each URL is resolved by slug and exact link: posts, pages, categories, tags, then other post types and taxonomies (archive-looking URLs try terms first). The home page resolves to the static front page when the account can read settings.
+- Row status: `ready` (with `changes`, `notes` and an `apply` object), `no_change`, `blocked` (a field the site cannot change yet, with the reason; nothing of that URL is applied), `conflict`, `unresolved`, `invalid`, `error`.
+- `apply`: `{url, post_type+post_id | taxonomy+term_id, confirm_title, fields, expected: {modified_gmt?, before}}`. `pilot` holds the first ready post and the first ready term. `plan_id` is a hash of all apply objects.
+
+## apply_seo_fixes
+
+`apply_seo_fixes(items, confirm_edit: true, verify?)`. **Write; changes are live immediately.** `items` (1–10) are apply objects from `plan_seo_fixes`.
+
+Per item, independently (one failure never stops the others; after about 40 seconds the rest are `not_started`):
+
+1. Read the item. Skip it if `confirm_title`, `modified_gmt` or any planned `before` value no longer matches, or if a field is not supported.
+2. Snapshot what must not change: content and excerpt hashes, slug, link, status, parent, author, featured image, categories, tags, template, untouched title / SEO fields / Header Title, focus keyword and canonical (terms: slug, link, description, parent, name).
+3. With `verify` (default true) and a public item: check the live page (and page 2 for terms).
+4. One `POST` with only `title`/`name`, `mkt_seo.title`, `mkt_seo.description` and `mkt_heading.header_title`.
+5. Read it back: `fields[]` with `saved` per field, and `integrity: {ok, changed?}`.
+6. Check the live page again with the new values as `expect`, and compare status, canonical and robots with step 3 (`live.drift`).
+
+Status: `verified`, `applied` (verify off or not public), `applied_with_problems` (values not kept, other fields changed, live drift or new values missing, for example a page cache), `skipped`, `blocked`, `failed` (`retry` says whether the write may have happened), `not_started`. `retry.items` lists items to send again (re-plan failed and skipped ones first).
 
 ## create_product
 Write, **always as a draft**. There is no status argument, so it cannot publish.

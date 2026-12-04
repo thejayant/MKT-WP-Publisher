@@ -4,6 +4,23 @@ _Review date: 2026-10-20 · reviewed codebase v1.1.0 · status updated for v1.4.
 
 The original review found strong safety rails (no implicit site, draft-first publishing, title-confirmed publish, sandboxed image folder, no credential leaks) and good mocked test coverage. The gaps fell into three groups: small bugs, missing workflow features, and project hygiene. Almost all of them are now done. The few open items are listed first.
 
+## SEO audit backlog (Storage Building Central), done in 1.10.0 / SEO Bridge 1.6.0
+
+| Priority | Gap | Done |
+| --- | --- | --- |
+| P0 | Theme Header Title not readable or editable; an empty one made the H1 fall back to the SEO title | `header_title` on posts, pages and categories; `headings` shows WordPress title, SEO title and Header Title separately; Bunch `_bunch_header_settings[header_title]` / `_bunch_category_settings[header_title]`, siblings kept |
+| P0 | Category SEO refused on SEO Bridge 1.1.0; category Header Title not editable | `update_term` with `seo` and `header_title`; `check_seo_support` shows per field what the installed bridge supports, before an edit. The bridge on the site must be updated to 1.6.0 (no REST route can install it) |
+| P1 | No way to see what visitors and crawlers receive | `verify_live`: status, redirects, `<title>`, all H1s, description, canonical, robots, page 2 of archives; `%%page%%` kept on archive titles |
+| P1 | Audit fix lists merged and tracked by hand | `plan_seo_fixes` / `apply_seo_fixes`: merged per URL, resolved, diffed, pilot, per-URL results with integrity and live checks, retry list |
+
+**Acceptance test (to run on the live site, after uploading SEO Bridge 1.6.0):**
+
+1. `check_seo_support` on the site: `seo_title`, `meta_description` and `header_title` editable on posts and categories.
+2. Pick one article and one category with a page 2. `verify_live` on each and keep the result (baseline: canonical, robots, status, H1s).
+3. `plan_seo_fixes` with both URLs: distinct `seo_title` and `header_title`, plus the missing `meta_description`. Review the plan (the category title shows `%%page%%`).
+4. `apply_seo_fixes` with the plan's `pilot`. Expect `verified` for both, `integrity.ok: true`, `live.unchanged_status_canonical_robots: true`, the H1 equal to the new Header Title and different from the `<title>`, and page 2 of the category with its own title.
+5. If a page cache serves old HTML, purge it and run `verify_live` again.
+
 ## Still open
 
 | # | Item | Notes |

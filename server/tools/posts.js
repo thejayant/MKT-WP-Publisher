@@ -7,6 +7,7 @@ const {outline, applyChanges} = require('../blocks.js');
 const {detectBuilder, requireNotBuilder} = require('../builders.js');
 const {contentChange, contentLoss, requireNoContentLoss} = require('../content.js');
 const {raw, paged, checkText} = require('../util.js');
+const {routeBridge, requireHeading, missingSeoReason} = require('../bridge.js');
 
 const ALL_STATUSES = 'draft,pending,future,publish,private';
 const EDITABLE_STATUSES = ['draft', 'pending', 'future', 'publish', 'private'];
@@ -69,6 +70,31 @@ async function resolveType(ctx, slug) {
   return resolved;
 }
 
+/** The theme Header Title as read through the bridge: its text, and where the theme keeps it. */
+function headingSummary(heading) {
+  if (!heading || heading.source === 'none') return {supported: false};
+  return {supported: true, value: heading.header_title ?? '', source: heading.source, storage: heading.storage || null};
+}
+
+/**
+ * The three titles a page has, side by side: the WordPress title, the SEO title (the <title> tag, when an SEO plugin
+ * sets one) and the theme Header Title (often the visible H1; when empty the theme falls back, usually to a title).
+ */
+function headingsOf(wordpressTitle, seo, heading) {
+  const header = heading && heading.source !== 'none' ? heading.header_title ?? '' : null;
+  const out = {
+    wordpress_title: wordpressTitle,
+    seo_title: seo ? seo.title ?? '' : null,
+    header_title: header,
+  };
+  const notes = [];
+  if (!seo) notes.push('seo_title is unknown: the SEO Bridge is not installed for this item.');
+  if (!heading) notes.push('header_title is unknown: reading the theme Header Title needs SEO Bridge 1.6.0 or later.');
+  else if (heading.source === 'none') notes.push('The SEO Bridge found no theme Header Title setting; the visible H1 is probably the WordPress title.');
+  else if (header === '') notes.push('header_title is empty, so the theme shows its fallback as the H1 (often the WordPress or SEO title). Set header_title to give the page its own H1; check the result with verify_live.');
+  return notes.length ? {...out, notes} : out;
+}
+
 /** Per-call helpers that depend on the selected site and post type. */
 async function postContext(ctx, args) {
   const type = builtInType(args.post_type || 'post') || await resolveType(ctx, args.post_type);
@@ -99,6 +125,7 @@ async function postContext(ctx, args) {
     featured_media: p.featured_media,
     ...taxonomyFields(p),
     ...(p.mkt_seo ? {seo: p.mkt_seo} : {}),
+    ...(p.mkt_heading ? {header_title: headingSummary(p.mkt_heading)} : {}),
     ...preview(p),
   });
   return {...type, custom, preview, summarize};
@@ -106,30 +133,21 @@ async function postContext(ctx, args) {
 
 /**
  * The SEO Bridge plugin advertises the active SEO plugin (and, from 1.1.0, its version and fields) in the endpoint
- * schema (OPTIONS), so this runs before any write that includes seo. A positive answer is cached per site and route.
+ * schema (OPTIONS), so this runs before any write that includes seo. A found bridge is cached per site and route.
  */
-// Fields every bridge version supports; newer fields are checked against the site's bridge schema.
-const BASE_SEO_FIELDS = ['title', 'description', 'focus_keyword'];
-
 async function requireSeoPlugin(ctx, route, seo, what = 'posts and pages') {
-  const key = ctx.site.site_url + route;
-  let bridge = ctx.state.seoPlugins.get(key);
-  if (!bridge) {
-    const schema = await ctx.request(route, {method: 'OPTIONS'});
-    const props = schema?.schema?.properties?.mkt_seo?.properties;
-    const plugin = props?.plugin?.enum?.[0];
-    if (!plugin) {
-      throw new Error('SEO fields for ' + what + ' need the MKT Publisher SEO Bridge plugin on site ' + ctx.site.site_id + (what === 'posts and pages' ? '' : ' (version 1.2.0 or later)') + '. Install or update it in WordPress (Plugins > Add New > Upload), then retry. Nothing was saved.');
-    }
-    if (plugin === 'none') throw new Error('Site ' + ctx.site.site_id + ' has the SEO Bridge plugin but no supported SEO plugin is active for ' + what + ' (Yoast SEO or Rank Math; All in One SEO and SEOPress need SEO Bridge 1.4.0 or later, and All in One SEO covers posts and pages only). Nothing was saved.');
-    bridge = {plugin, version: props.version?.enum?.[0] || '1.0.0', fields: new Set([...BASE_SEO_FIELDS, ...Object.keys(props)])};
-    ctx.state.seoPlugins.set(key, bridge);
+  const bridge = await routeBridge(ctx, route);
+  const plugin = bridge.seo_plugin;
+  if (!plugin) {
+    const reason = await missingSeoReason(ctx, route, what);
+    throw new Error('SEO fields for ' + what + ' need the MKT Publisher SEO Bridge plugin on site ' + ctx.site.site_id + (what === 'posts and pages' ? '' : ' (version 1.2.0 or later)') + '. ' + (reason ? reason + ' ' : 'Install or update it in WordPress (Plugins > Add New > Upload), then retry. ') + 'Nothing was saved.');
   }
-  const unsupported = Object.keys(seo).filter(field => !bridge.fields.has(field));
+  if (plugin === 'none') throw new Error('Site ' + ctx.site.site_id + ' has the SEO Bridge plugin but no supported SEO plugin is active for ' + what + ' (Yoast SEO or Rank Math; All in One SEO and SEOPress need SEO Bridge 1.4.0 or later, and All in One SEO covers posts and pages only). Nothing was saved.');
+  const unsupported = Object.keys(seo).filter(field => !bridge.seo_fields.has(field));
   if (unsupported.length) {
     throw new Error('The SEO Bridge plugin on site ' + ctx.site.site_id + ' (version ' + bridge.version + ') does not support ' + unsupported.join(', ') + '. Update it to version 1.1.0 or later (upload the new zip and choose Replace current with uploaded). Nothing was saved.');
   }
-  return bridge.plugin;
+  return plugin;
 }
 
 function checkSeoValues(seo) {
@@ -168,7 +186,7 @@ function mapFields(pc, args, body) {
  */
 async function prepareWrite(ctx, args, pc) {
   checkText(args);
-  const {site_id, post_id, post_type, confirm_title, confirm_publish, confirm_schedule, confirm_edit, confirm_unpublish, publish_at, publish_date, content_format, seo, expected_modified_gmt, changes, allow_page_builder, allow_content_loss, ...body} = args;
+  const {site_id, post_id, post_type, confirm_title, confirm_publish, confirm_schedule, confirm_edit, confirm_unpublish, publish_at, publish_date, content_format, seo, header_title, expected_modified_gmt, changes, allow_page_builder, allow_content_loss, ...body} = args;
   mapFields(pc, args, body);
   if (content_format !== undefined && body.content === undefined) throw new Error('content_format needs content.');
   if (content_format === 'markdown') body.content = markdownToHtml(body.content);
@@ -177,10 +195,17 @@ async function prepareWrite(ctx, args, pc) {
     await requireSeoPlugin(ctx, pc.route, seo, pc.custom ? pc.slug + ' items' : 'posts and pages');
     body.mkt_seo = seo;
   }
+  if (header_title !== undefined) {
+    await requireHeading(ctx, pc.route, pc.custom ? pc.slug + ' items' : 'posts and pages');
+    body.mkt_heading = {header_title};
+  }
   // Report SEO values from the write response; warn if WordPress did not return them.
   const written = p => {
     const out = pc.summarize(p);
-    return seo && !p.mkt_seo ? {...out, warning: 'WordPress did not confirm the SEO fields. Check them in WordPress.'} : out;
+    const warnings = [];
+    if (seo && !p.mkt_seo) warnings.push('WordPress did not confirm the SEO fields. Check them in WordPress.');
+    if (header_title !== undefined && (p.mkt_heading?.header_title ?? null) !== header_title.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim()) warnings.push('WordPress did not confirm the Header Title as sent. Check it with get_post.');
+    return warnings.length ? {...out, warning: warnings.join(' ')} : out;
   };
   return {body, written};
 }
@@ -230,7 +255,7 @@ async function updateExisting(ctx, args, {statuses, toolName, live}) {
   const {body, written} = await prepareWrite(ctx, args, pc);
   if (live && args.publish_date !== undefined) body.date_gmt = pastDateGmt(args.publish_date);
   if (!Object.keys(body).length) {
-    throw new Error(toolName + ' needs at least one field to change (title, content, slug, excerpt, categories, tags, featured_media, author, parent, seo' + (live ? ', publish_date' : '') + ').');
+    throw new Error(toolName + ' needs at least one field to change (title, content, slug, excerpt, categories, tags, featured_media, author, parent, seo, header_title' + (live ? ', publish_date' : '') + ').');
   }
   const current = await readCurrent(ctx, args, pc);
   if (!statuses.includes(current.status)) {
@@ -282,7 +307,7 @@ async function proposeEdit(ctx, args, pc) {
   const {body} = await prepareWrite(ctx, args, pc);
   if (args.publish_date !== undefined) body.date_gmt = pastDateGmt(args.publish_date);
   if (blockMode && Object.keys(body).length) throw new Error('Pass either changes (block edits, as for edit_blocks) or fields to change (as for update_draft and edit_published_post), not both.');
-  if (!blockMode && !Object.keys(body).length) throw new Error('Pass the fields to change (title, content, slug, excerpt, categories, tags, featured_media, author, parent, seo, publish_date), or changes as for edit_blocks.');
+  if (!blockMode && !Object.keys(body).length) throw new Error('Pass the fields to change (title, content, slug, excerpt, categories, tags, featured_media, author, parent, seo, header_title, publish_date), or changes as for edit_blocks.');
   const current = await readCurrent(ctx, args, pc);
   if (!EDITABLE_STATUSES.includes(current.status)) throw new Error('Only draft, pending, scheduled, published or private ' + pc.kind + 's can be edited; this one is ' + current.status + '.');
   const live = ['publish', 'private'].includes(current.status);
@@ -308,6 +333,11 @@ async function proposeEdit(ctx, args, pc) {
       for (const [field, text] of Object.entries(value)) {
         if (!sameValue(current.mkt_seo?.[field], text)) fields.push({field: 'seo.' + field, before: current.mkt_seo?.[field] ?? null, after: text});
       }
+      continue;
+    }
+    if (key === 'mkt_heading') {
+      const was = current.mkt_heading?.header_title ?? null;
+      if (!sameValue(was, value.header_title)) fields.push({field: 'header_title', before: was, after: value.header_title});
       continue;
     }
     const name = key === 'date_gmt' ? 'publish_date (GMT)' : key;
@@ -382,6 +412,7 @@ module.exports = {
       ...(builder ? {page_builder: builder} : {}),
       ...pc.summarize(p),
       title: raw(p.title),
+      ...(p.mkt_seo || p.mkt_heading ? {headings: headingsOf(raw(p.title), p.mkt_seo, p.mkt_heading)} : {}),
       ...(hasExcerpt ? {excerpt: raw(p.excerpt)} : {}),
       ...(!pc.isPage && !pc.custom ? {tags: p.tags} : {}),
       content: raw(p.content),
@@ -546,7 +577,11 @@ module.exports = {
     return ctx.result({...out, warning: 'WordPress returned status ' + scheduled.status + ', not future. Check the ' + pc.kind + ' in WordPress.'});
   },
 
-  // Shared with taxonomy.js (term SEO uses the same bridge check).
+  // Shared with taxonomy.js (term SEO uses the same bridge check) and seo.js.
   requireSeoPlugin,
+  headingsOf,
+  headingSummary,
+  readCurrent,
+  requireTitle,
   checkSeoValues,
 };

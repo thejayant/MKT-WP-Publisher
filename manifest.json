@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "mkt-wp-publisher",
   "display_name": "MKT WP Publisher",
-  "version": "1.9.1",
+  "version": "1.10.0",
   "description": "Publish to up to 5 WordPress websites using separate website settings and blog image folders. Developed by Jayant.",
   "author": {
     "name": "Jayant"
@@ -488,6 +488,22 @@
     {
       "name": "cancel_editor_change",
       "description": "Withdraw a change waiting in the block editor."
+    },
+    {
+      "name": "check_seo_support",
+      "description": "Show which SEO fields (SEO title, meta description, Header Title…) can be edited on a site, and why not."
+    },
+    {
+      "name": "verify_live",
+      "description": "Check a public page's title, H1s, meta description, canonical, robots and status, including page 2 of archives."
+    },
+    {
+      "name": "plan_seo_fixes",
+      "description": "Plan an SEO fix list per URL with a before/after diff, without writing anything."
+    },
+    {
+      "name": "apply_seo_fixes",
+      "description": "Apply reviewed SEO fixes per URL, check nothing else changed, and verify the live pages (approval required)."
     },
     {
       "name": "publish_post",

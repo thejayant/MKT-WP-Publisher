@@ -3,7 +3,7 @@ Contributors: jayant
 Tags: seo, yoast, rank math, aioseo, seopress
 Requires at least: 5.6
 Requires PHP: 7.4
-Stable tag: 1.5.0
+Stable tag: 1.6.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -60,6 +60,11 @@ For existing posts the bridge saves the SEO values just before WordPress saves t
 The extension can no longer change SEO fields; anything already saved stays in Yoast SEO or Rank Math as normal.
 
 == Changelog ==
+
+= 1.6.0 =
+* New: the theme's own page heading ("Header Title"), which many themes show as the visible H1 instead of the WordPress title. The `mkt_heading` REST field reads and writes it on posts, pages and categories; only the heading inside the theme's settings is changed, and breadcrumbs and other header settings are kept. Built in for themes on the Bunch framework; other themes can be added with the `mkt_seo_bridge_heading_sources` filter. Tools > MKT SEO Bridge shows what was found.
+* Fix: SEO titles and descriptions containing SEO plugin variables such as %%category%% or %%date%% are no longer cut down when saved.
+* Older WP Publisher versions keep working with this version unchanged.
 
 = 1.5.0 =
 * New: Elementor layouts (Elementor 3.0+). The `mkt_elementor` REST field reads a page's layout and saves changes through Elementor's own save, so Elementor regenerates its CSS and keeps a revision. Every change is checked first: widgets must be registered on the site and nested the way Elementor allows, pages built with another builder or open in someone else's editor are refused, and a page is switched to Elementor only when asked.

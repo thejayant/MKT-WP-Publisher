@@ -9,6 +9,10 @@ const SAFE_METHODS = ['GET', 'OPTIONS'];
 const RETRY_DELAYS_MS = [1000, 3000];
 const MAX_RETRY_AFTER_MS = 10000;
 
+// Public pages fetched to verify what visitors and crawlers receive (verify_live).
+const MAX_PAGE_BYTES = 3 * 1024 * 1024;
+const PAGE_USER_AGENT = 'Mozilla/5.0 (compatible; WP-Publisher-Verify/1.0; +https://thejayant.in/wp-publisher)';
+
 // Extra guidance for WordPress error codes that have a clear fix.
 const HINTS = {
   term_exists: 'A term with that name already exists on this site. Use list_categories or list_tags to find its ID.',
@@ -194,7 +198,54 @@ function createClient(fetcher, {timeouts = {}, sleep = abortableSleep, log = nul
     return data;
   }
 
-  return {request, usesPlainPermalinks: site => plainSites.has(site.site_url)};
+  /**
+   * GET one public page of a site as a visitor (and a crawler) gets it: no credentials, no retries, redirects not
+   * followed (the caller reports and follows them). Resolves to {status, headers: {get}, html, ms}. html is capped.
+   */
+  async function fetchPage(site, signal, url) {
+    checkCancelled(signal);
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    signal?.addEventListener('abort', abort, {once: true});
+    let timedOut = false;
+    const timeout = setTimeout(() => {
+      timedOut = true;
+      abort();
+    }, limits.request);
+    const started = Date.now();
+    try {
+      let response;
+      try {
+        response = await fetcher(url, {
+          method: 'GET',
+          redirect: 'manual',
+          signal: controller.signal,
+          maxBytes: MAX_PAGE_BYTES,
+          headers: {'User-Agent': PAGE_USER_AGENT, Accept: 'text/html,application/xhtml+xml', 'Cache-Control': 'no-cache', Pragma: 'no-cache'},
+        });
+      } catch (error) {
+        checkCancelled(signal);
+        const reason = timedOut ? 'timed out after ' + Math.round(limits.request / 1000) + ' s' : describeCause(error);
+        log?.(site.site_id + ' PAGE ' + new URL(url).pathname + ' ' + reason);
+        throw new Error('Could not load ' + url.split('?')[0] + ': ' + reason + '.');
+      }
+      let html = '';
+      try {
+        if (typeof response.text === 'function') html = await response.text();
+        else if (typeof response.arrayBuffer === 'function') html = Buffer.from(await response.arrayBuffer()).toString('utf8');
+      } catch {
+        html = '';
+      }
+      checkCancelled(signal);
+      log?.(site.site_id + ' PAGE ' + new URL(url).pathname + ' ' + response.status + ' ' + (Date.now() - started) + 'ms');
+      return {status: response.status, headers: response.headers, html: String(html).slice(0, MAX_PAGE_BYTES), ms: Date.now() - started};
+    } finally {
+      clearTimeout(timeout);
+      signal?.removeEventListener('abort', abort);
+    }
+  }
+
+  return {request, fetchPage, usesPlainPermalinks: site => plainSites.has(site.site_url)};
 }
 
 module.exports = {createClient, checkCancelled};

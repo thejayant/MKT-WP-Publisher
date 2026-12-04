@@ -18,6 +18,7 @@ const handlers = {
   ...require('./tools/site.js'),
   ...require('./tools/elementor.js'),
   ...require('./tools/editor-queue.js'),
+  ...require('./tools/seo.js'),
 };
 
 /**
@@ -60,6 +61,7 @@ function makeService(env = process.env, fetcher = global.fetch, options = {}) {
       state,
       readOnly: site.read_only === true,
       request: (endpoint, options) => client.request(site, signal, endpoint, options),
+      fetchPage: url => client.fetchPage(site, signal, url),
       usesPlainPermalinks: () => client.usesPlainPermalinks(site),
       result: data => ({site_id: site.site_id, site_url: site.site_url, data}),
     };

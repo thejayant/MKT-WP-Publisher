@@ -160,7 +160,8 @@ test('get_site_context works for an editor account, detecting plugins from the R
   assert.deepEqual(ctx.plugins.seo.map(p => p.id), ['yoast']);
   assert.deepEqual(ctx.plugins.page_builders.map(p => p.id), ['elementor']);
   assert.deepEqual(ctx.plugins.store.map(p => p.id), ['woocommerce']);
-  assert.deepEqual(ctx.seo_bridge, {installed: true, version: '1.4.0', seo_plugin: 'yoast', custom_fields: true, page_builder_detection: true});
+  assert.deepEqual(ctx.seo_bridge, {installed: true, version: '1.4.0', seo_plugin: 'yoast', custom_fields: true, page_builder_detection: true, theme_header_title: 'needs 1.6.0'});
+  assert(ctx.guidance.some(g => /SEO Bridge 1.4.0 is installed; 1.6.0 is current/.test(g)), 'outdated bridge called out');
   assert.deepEqual(ctx.post_types.map(t => t.post_type), ['post', 'page']);
   assert.equal(ctx.theme.parent, 'astra');
   assert.ok(ctx.notes.some(n => /administrator/.test(n)));
