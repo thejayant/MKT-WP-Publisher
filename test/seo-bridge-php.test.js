@@ -46,6 +46,10 @@ const SCENARIOS = [
   'elementor-not-active',
   'editor-queue',
   'editor-queue-script',
+  'heading-bunch-post',
+  'heading-bunch-term',
+  'heading-none',
+  'seo-variables',
 ];
 
 test('SEO Bridge plugin: PHP syntax', {skip}, () => {

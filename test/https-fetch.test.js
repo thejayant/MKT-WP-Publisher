@@ -69,3 +69,22 @@ test('trusted certificates include Node\'s bundled roots', () => {
   const {getCACertificates} = require('node:tls');
   assert(getCACertificates('bundled').every(pem => list.includes(pem)));
 });
+
+test('https transport: redirect "manual" returns the 3xx with its Location; text() and a byte cap for pages', async () => {
+  await withServer((req, res) => {
+    if (req.url === '/moved/') {
+      res.writeHead(301, {Location: '/new/'});
+      return res.end();
+    }
+    res.writeHead(200, {'Content-Type': 'text/html'});
+    res.end(req.url === '/big/' ? 'x'.repeat(5000) : '<title>Hi</title>');
+  }, async base => {
+    const fetcher = createHttpsFetch();
+    const moved = await fetcher(base + '/moved/', {redirect: 'manual'});
+    assert.equal(moved.status, 301);
+    assert.equal(moved.headers.get('location'), '/new/');
+    const pageResponse = await fetcher(base + '/new/', {redirect: 'manual'});
+    assert.equal(await pageResponse.text(), '<title>Hi</title>');
+    await assert.rejects(fetcher(base + '/big/', {maxBytes: 1000}), error => /too large/.test(error.cause?.message || error.message));
+  });
+});

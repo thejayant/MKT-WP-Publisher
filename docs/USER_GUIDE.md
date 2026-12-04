@@ -1,4 +1,4 @@
-# MKT WP Publisher 1.9.1 — User Guide
+# MKT WP Publisher 1.10.0 — User Guide
 
 Developed by Jayant.
 
@@ -6,7 +6,7 @@ Configure up to five WordPress websites using ordinary extension fields. Each we
 
 ## Install and configure
 
-Install mkt-wp-publisher-1.9.1.mcpb through Claude Desktop's extension installer. Its internal extension ID is mkt-wp-publisher, separate from Cibirix WP Publisher (local-wordpress-publisher), so both can be installed side by side with their own settings. Host-specific installation and settings appearance have not been tested here.
+Install mkt-wp-publisher-1.10.0.mcpb through Claude Desktop's extension installer. Its internal extension ID is mkt-wp-publisher, separate from Cibirix WP Publisher (local-wordpress-publisher), so both can be installed side by side with their own settings. Host-specific installation and settings appearance have not been tested here.
 
 Open the extension settings and fill the labeled Website 1 group:
 
@@ -28,7 +28,7 @@ The names changed in 1.9.1 (for example *Enable website 1* is now *Website 1 · 
 
 These are labeled field groups in the native settings, not custom collapsible panels. All five groups may be visible. The documented MCPB settings format supports fields, checkboxes, and folder pickers; it does not provide a dynamic Add Website button or conditional section rendering. The host controls their presentation. [MCPB settings specification](https://github.com/modelcontextprotocol/mcpb/blob/main/MANIFEST.md).
 
-Reload/restart the extension after saving settings. Verify version 1.9.1 and 38 tools, including list_sites, list_images, list_posts and schedule_post. Enter real passwords only in sensitive extension settings, not in chat or shared files.
+Reload/restart the extension after saving settings. Verify version 1.10.0 and 42 tools, including list_sites, list_images, list_posts and schedule_post. Enter real passwords only in sensitive extension settings, not in chat or shared files.
 
 ## Separate blog image folders
 
@@ -268,6 +268,35 @@ When someone is working on a page in the WordPress block editor, or wants to see
 4. `list_editor_changes` shows each change as pending, applied or dismissed, and whether an applied change has been saved. `cancel_editor_change` withdraws a pending one.
 
 The editor never applies a change over your own unsaved edits (save or undo them first), or to a newer version of the page than the change was prepared from (ask Claude to prepare it again). Changes expire after 14 days, and at most 20 can wait per page. Pages built with Elementor or another page builder are not edited in the block editor, so changes cannot be queued for them; use the Elementor tools instead. Sites using the Classic Editor plugin do not show the notice.
+
+## SEO audit fixes: titles, H1s and descriptions
+
+Many themes show their own **Header Title** as the visible H1 instead of the WordPress title. When it is empty, the theme falls back to a title, so the H1 can repeat the `<title>` tag even after the SEO title is changed. WP Publisher keeps the three apart:
+
+| Field | What it is | Where it shows |
+| --- | --- | --- |
+| `wordpress_title` (`title`, or `name` for categories) | The title in WordPress | Admin lists, menus, often the H1 fallback |
+| `seo_title` (`seo.title`) | The SEO plugin's title | The `<title>` tag and search results |
+| `header_title` | The theme's own page heading | The visible H1 on themes that have it |
+
+`get_post` and `get_term` show all three under `headings`. `header_title` can be changed with `update_draft`, `edit_published_post`, `preview_edit` and `update_term`; only the heading is changed, and the theme's other header settings (breadcrumbs, banner image…) stay as they are. It needs **SEO Bridge 1.6.0** and a theme the bridge recognises (themes on the Bunch framework, which keep `_bunch_header_settings[header_title]` on posts and pages and `_bunch_category_settings[header_title]` on categories, are detected automatically once one item has header settings saved).
+
+**Before you start**, ask which fields can be edited:
+
+> On website-1, check which SEO fields WP Publisher can edit on posts, pages and categories.
+
+`check_seo_support` answers per field, and when a field is not editable it says why (for example "needs SEO Bridge 1.2.0 for categories; the site runs 1.1.0") and how to update.
+
+**Check what visitors and crawlers receive** with `verify_live`: HTTP status and redirects, `<title>`, every H1, meta description, canonical and robots. Categories also check page 2 (its own title and canonical). It fetches without logging in, with a cache-busting parameter.
+
+> On website-1, verify the live page of category 12, including page 2.
+
+**Fix a whole audit list** in two steps:
+
+1. `plan_seo_fixes` takes the rows (one per URL: `url` and any of `seo_title`, `meta_description`, `header_title`, `wordpress_title`). Rows for the same URL are merged, `/page/2/` URLs are folded into their category, and each URL is matched to its post, page or category. Nothing is written. The plan shows before and after per field, notes (lengths, an H1 that would repeat the SEO title) and which rows are blocked and why.
+2. After you approve the plan, `apply_seo_fixes` applies it, starting with the plan's **pilot** (one post and one category). Each URL is one change set: it is skipped if the item changed since the plan, written, read back, compared with its state before (content, slug, URL, status and canonical must not change), and checked on the live page before and after. Failed and skipped rows are listed under `retry`.
+
+Category SEO titles keep Yoast's `%%page%%` (Rank Math `%page%`) so page 2 and later pages get their own titles; pass `keep_page_variable: false` to save a title exactly as given.
 
 ## Website IDs and prompts
 

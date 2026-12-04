@@ -1,6 +1,6 @@
 # MKT WP Publisher
 
-**Version 1.9.1 · Developed by Jayant**
+**Version 1.10.0 · Developed by Jayant**
 
 A Claude Desktop extension that lets Claude draft, schedule, publish and edit blog posts and pages on **up to five WordPress websites**. Each website has its own login (WordPress Application Password) and its own local blog image folder. Content is always created as a draft first. Publishing, scheduling, editing a live post and unpublishing each need your explicit approval.
 
@@ -33,6 +33,9 @@ A Claude Desktop extension that lets Claude draft, schedule, publish and edit bl
 | `preview_edit` / `stage_edit` | Shows an edit field by field and paragraph by paragraph before it is applied (writes nothing), or saves it as a WordPress autosave of a live post to preview in the editor (the live page does not change). |
 | `list_block_types` / `get_block_type` / `check_blocks` | Lists the blocks the website actually has (core, theme and plugin blocks such as ACF), shows one block's attributes and nesting rules, and checks block markup against them before it is saved. No plugin needed. |
 | `get_elementor_layout` / `update_elementor_layout` | Reads an Elementor page as an outline of sections, containers and widgets, and changes it (one widget's settings or text, add or remove elements, or a whole new layout), saved through Elementor itself. Needs SEO Bridge 1.5 and Elementor 3.0+. |
+| `check_seo_support` | Before an SEO edit: which fields (WordPress title, SEO title, meta description, theme Header Title, focus keyword, canonical) can be edited on posts, pages and categories, and why not. |
+| `verify_live` | What visitors and crawlers get on a public page: status and redirects, `<title>`, every H1, meta description, canonical, robots; categories also page 2. |
+| `plan_seo_fixes` / `apply_seo_fixes` | An SEO audit's fix list per URL: merged and matched to posts and categories, shown as a before/after plan, then applied after approval (pilot first), one change set per URL, with checks that nothing else changed and that the live page shows the new values. |
 | `queue_editor_changes` / `list_editor_changes` / `cancel_editor_change` | Prepares a change for someone working in the WordPress block editor: it appears there with **Apply** and **Dismiss**, and is kept only when they click Save or Update. Needs SEO Bridge 1.5. |
 
 The post tools work on any post type the site offers: posts, pages, WooCommerce products (`product`) and custom types such as `locations`.
@@ -40,6 +43,8 @@ The post tools work on any post type the site offers: posts, pages, WooCommerce 
 Every draft comes with a `preview_url` for review. Reads are retried automatically when a busy host answers "try again later". An optional `expected_modified_gmt` check stops Claude from overwriting changes someone else made in WordPress in the meantime.
 
 **SEO fields** (Yoast SEO or Rank Math: SEO title, meta description, focus keyword, canonical URL) need the small companion plugin **MKT Publisher SEO Bridge for Yoast & Rank Math** installed on each site. See [the user guide](docs/USER_GUIDE.md#seo-fields-yoast-seo--rank-math).
+
+**Theme Header Title** (the visible H1 on themes such as those built on the Bunch framework, separate from the WordPress title and the SEO title) needs SEO Bridge **1.6.0**: `header_title` in `get_post`, `get_term`, `update_draft`, `edit_published_post`, `preview_edit` and `update_term`. See [SEO audit fixes](docs/USER_GUIDE.md#seo-audit-fixes-titles-h1s-and-descriptions).
 
 **Custom fields** (state, city, pricing and financing pages built from ACF fields; product and category extras) need SEO Bridge **1.3.0** or later on the site. See [the user guide](docs/USER_GUIDE.md#custom-fields-acf).
 

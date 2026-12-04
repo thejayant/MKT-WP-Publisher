@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       MKT Publisher SEO Bridge for Yoast & Rank Math
  * Description:       Lets WP Publisher (for Claude and for ChatGPT) read and update the SEO title, meta description, focus keyword and canonical URL of posts and pages managed by Yoast SEO, Rank Math, All in One SEO or SEOPress, and their Advanced Custom Fields, through the WordPress REST API.
- * Version:           1.5.0
+ * Version:           1.6.0
  * Author:            Jayant
  * Requires at least: 5.6
  * Requires PHP:      7.4
@@ -38,6 +38,13 @@
  * version of a post's block content, and a small script in the block editor offers it to whoever has the post open,
  * with Apply and Dismiss buttons. Applying changes only the editor; the person reviews it and saves.
  *
+ * From 1.6.0 a field "mkt_heading" reads and writes the theme's own page heading ("Header Title"), which many
+ * themes show as the visible H1 instead of the WordPress title, on posts, pages and terms. Only the heading value
+ * inside the theme's settings array is changed; every other setting in that array (breadcrumbs, banner image…)
+ * is kept exactly as stored. Built in: themes on the "Bunch" framework (_bunch_header_settings[header_title] on
+ * posts and pages, _bunch_category_settings[header_title] on categories). Other themes: filter
+ * "mkt_seo_bridge_heading_sources" (see heading_sources()).
+ *
  * None of these SEO plugins registers its post meta for the REST API, which is why this bridge exists.
  * For existing posts the values are saved just BEFORE WordPress saves the post, so Yoast's cached
  * "indexable" (which drives the page's <title> and meta tags) is rebuilt with the new values right away.
@@ -63,7 +70,7 @@ if ( ! class_exists( 'MKT_SEO_Bridge', false ) ) {
 
 	final class MKT_SEO_Bridge {
 
-		const VERSION     = '1.5.0';
+		const VERSION     = '1.6.0';
 		const FIELD       = 'mkt_seo';
 		const BUILDER     = 'mkt_builder';
 		const TEXT_DOMAIN = 'mkt-wp-publisher-seo-bridge';
@@ -84,6 +91,28 @@ if ( ! class_exists( 'MKT_SEO_Bridge', false ) ) {
 				add_action( 'admin_post_mkt_fields_save_meta_keys', array( __CLASS__, 'save_meta_keys' ) );
 				add_filter( 'plugin_action_links_' . plugin_basename( $file ), array( __CLASS__, 'action_links' ) );
 			}
+		}
+
+		/**
+		 * sanitize_text_field(), but SEO plugin variables survive it. WordPress removes anything that looks like a
+		 * percent-encoded byte, so Yoast's %%category%% or %%date%% (%ca, %da) were cut down to "%tegory%%". Variables
+		 * (%%name%%, %name%, %name(arg)%) are set aside, the rest is sanitized, then they are put back.
+		 */
+		public static function seo_text( $text ) {
+			$vars = array();
+			$text = preg_replace_callback(
+				'/%%?[a-z][a-z0-9_]*(?:\([^()%<>]*\))?%%?/i',
+				function ( $m ) use ( &$vars ) {
+					$vars[] = $m[0];
+					return 'mktseovar' . ( count( $vars ) - 1 ) . 'z';
+				},
+				(string) $text
+			);
+			$text = sanitize_text_field( $text );
+			for ( $i = count( $vars ) - 1; $i >= 0; $i-- ) {
+				$text = str_replace( 'mktseovar' . $i . 'z', $vars[ $i ], $text );
+			}
+			return $text;
 		}
 
 		/** Maximum lengths accepted, far above what search engines display, to keep stored values sane. */
@@ -326,6 +355,15 @@ if ( ! class_exists( 'MKT_SEO_Bridge', false ) ) {
 				);
 				register_rest_field(
 					$post_type,
+					self::HEADING,
+					array(
+						'get_callback'    => array( __CLASS__, 'get_post_heading' ),
+						'update_callback' => array( __CLASS__, 'update_post_heading' ),
+						'schema'          => self::heading_schema( 'post' ),
+					)
+				);
+				register_rest_field(
+					$post_type,
 					self::BUILDER,
 					array(
 						'get_callback' => array( __CLASS__, 'get_builder' ),
@@ -357,6 +395,15 @@ if ( ! class_exists( 'MKT_SEO_Bridge', false ) ) {
 						'get_callback'    => array( __CLASS__, 'get_term_field' ),
 						'update_callback' => array( __CLASS__, 'update_term_field' ),
 						'schema'          => self::schema( 'term' ),
+					)
+				);
+				register_rest_field(
+					'post_tag' === $taxonomy ? 'tag' : $taxonomy,
+					self::HEADING,
+					array(
+						'get_callback'    => array( __CLASS__, 'get_term_heading' ),
+						'update_callback' => array( __CLASS__, 'update_term_heading' ),
+						'schema'          => self::heading_schema( 'term' ),
 					)
 				);
 				register_rest_field(
@@ -527,7 +574,7 @@ if ( ! class_exists( 'MKT_SEO_Bridge', false ) ) {
 					$clean = array();
 					foreach ( self::limits() as $field => $max ) {
 						if ( array_key_exists( $field, $value ) ) {
-							$text            = 'canonical' === $field ? esc_url_raw( trim( $value[ $field ] ), array( 'http', 'https' ) ) : sanitize_text_field( $value[ $field ] );
+							$text            = 'canonical' === $field ? esc_url_raw( trim( $value[ $field ] ), array( 'http', 'https' ) ) : self::seo_text( $value[ $field ] );
 							$clean[ $field ] = function_exists( 'mb_substr' ) ? mb_substr( $text, 0, $max ) : substr( $text, 0, $max );
 						}
 					}
@@ -537,7 +584,7 @@ if ( ! class_exists( 'MKT_SEO_Bridge', false ) ) {
 					if ( ! array_key_exists( $field, $value ) ) {
 						continue;
 					}
-					$text = 'canonical' === $field ? esc_url_raw( trim( $value[ $field ] ), array( 'http', 'https' ) ) : sanitize_text_field( $value[ $field ] );
+					$text = 'canonical' === $field ? esc_url_raw( trim( $value[ $field ] ), array( 'http', 'https' ) ) : self::seo_text( $value[ $field ] );
 					$text = function_exists( 'mb_substr' ) ? mb_substr( $text, 0, $max ) : substr( $text, 0, $max );
 					if ( '' === $text ) {
 						delete_post_meta( $post_id, $keys[ $field ] );
@@ -736,7 +783,7 @@ if ( ! class_exists( 'MKT_SEO_Bridge', false ) ) {
 					if ( ! array_key_exists( $field, $value ) ) {
 						continue;
 					}
-					$text            = 'canonical' === $field ? esc_url_raw( trim( $value[ $field ] ), array( 'http', 'https' ) ) : sanitize_text_field( $value[ $field ] );
+					$text            = 'canonical' === $field ? esc_url_raw( trim( $value[ $field ] ), array( 'http', 'https' ) ) : self::seo_text( $value[ $field ] );
 					$clean[ $field ] = function_exists( 'mb_substr' ) ? mb_substr( $text, 0, $max ) : substr( $text, 0, $max );
 				}
 				if ( 'yoast' === $keys['plugin'] ) {
@@ -763,6 +810,294 @@ if ( ! class_exists( 'MKT_SEO_Bridge', false ) ) {
 				return new WP_Error( 'mkt_seo_save_failed', __( 'The SEO fields could not be saved.', self::TEXT_DOMAIN ), array( 'status' => 500 ) );
 			}
 			return true;
+		}
+
+		/* ---------- Theme page heading ("Header Title"), "mkt_heading" ---------- */
+
+		const HEADING     = 'mkt_heading';
+		const HEADING_MAX = 300;
+
+		/** @var array<string,string|false> Detected heading source per kind ("post", "term"), for this request. */
+		private static $heading_detected = array();
+
+		/**
+		 * Themes that keep the visible page heading in their own settings array. Each source names, per kind, the
+		 * meta key that holds the array and the key of the heading inside it. Terms also accept the older
+		 * "option per term" storage ({meta}_{term_id} in wp_options) when a term has no term meta yet.
+		 * Other themes can add theirs:
+		 *   add_filter( 'mkt_seo_bridge_heading_sources', function ( $s ) {
+		 *     $s['mytheme'] = array( 'name' => 'My theme', 'post' => array( 'meta' => '_my_page_opts', 'key' => 'page_title' ) );
+		 *     return $s;
+		 *   } );
+		 */
+		public static function heading_sources() {
+			$sources = array(
+				'bunch' => array(
+					'name' => 'Theme header settings (Bunch framework)',
+					'post' => array( 'meta' => '_bunch_header_settings', 'key' => 'header_title' ),
+					'term' => array( 'meta' => '_bunch_category_settings', 'key' => 'header_title' ),
+				),
+			);
+			$filtered = function_exists( 'apply_filters' ) ? apply_filters( 'mkt_seo_bridge_heading_sources', $sources ) : $sources;
+			$clean    = array();
+			foreach ( is_array( $filtered ) ? $filtered : array() as $id => $source ) {
+				if ( ! is_string( $id ) || ! preg_match( '/^[a-z0-9_-]{1,40}$/', $id ) || ! is_array( $source ) ) {
+					continue;
+				}
+				foreach ( array( 'post', 'term' ) as $kind ) {
+					$spec = isset( $source[ $kind ] ) && is_array( $source[ $kind ] ) ? $source[ $kind ] : null;
+					if ( $spec && ( empty( $spec['meta'] ) || ! is_string( $spec['meta'] ) || empty( $spec['key'] ) || ! is_string( $spec['key'] ) ) ) {
+						unset( $source[ $kind ] );
+					}
+				}
+				$source['name'] = isset( $source['name'] ) && is_string( $source['name'] ) ? $source['name'] : $id;
+				$clean[ $id ]   = $source;
+			}
+			return $clean;
+		}
+
+		/** True when some post (or term) on the site stores this meta key. One indexed query, cached per request. */
+		private static function meta_key_in_use( $kind, $meta ) {
+			global $wpdb;
+			if ( ! isset( $wpdb ) || ! is_object( $wpdb ) || ! method_exists( $wpdb, 'get_var' ) ) {
+				return false;
+			}
+			$table = 'term' === $kind ? ( isset( $wpdb->termmeta ) ? $wpdb->termmeta : $wpdb->prefix . 'termmeta' ) : ( isset( $wpdb->postmeta ) ? $wpdb->postmeta : $wpdb->prefix . 'postmeta' );
+			// The table name comes from $wpdb, not from the request.
+			$found = $wpdb->get_var( $wpdb->prepare( "SELECT meta_key FROM `{$table}` WHERE meta_key = %s LIMIT 1", $meta ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			if ( ! $found && 'term' === $kind ) {
+				$options = isset( $wpdb->options ) ? $wpdb->options : $wpdb->prefix . 'options';
+				$found   = $wpdb->get_var( $wpdb->prepare( "SELECT option_name FROM `{$options}` WHERE option_name LIKE %s LIMIT 1", $wpdb->esc_like( $meta . '_' ) . '%' ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			}
+			return (bool) $found;
+		}
+
+		/**
+		 * The heading source used for posts or terms on this site, or null: the first source whose settings key is
+		 * stored on at least one item. An administrator can force one under Tools > MKT SEO Bridge.
+		 */
+		public static function heading_source( $kind ) {
+			if ( ! array_key_exists( $kind, self::$heading_detected ) ) {
+				self::$heading_detected[ $kind ] = false;
+				$sources = self::heading_sources();
+				$forced  = function_exists( 'get_option' ) ? get_option( 'mkt_heading_source', '' ) : '';
+				try {
+					if ( is_string( $forced ) && isset( $sources[ $forced ][ $kind ] ) ) {
+						self::$heading_detected[ $kind ] = $forced;
+					} elseif ( 'none' !== $forced ) {
+						foreach ( $sources as $id => $source ) {
+							if ( isset( $source[ $kind ] ) && self::meta_key_in_use( $kind, $source[ $kind ]['meta'] ) ) {
+								self::$heading_detected[ $kind ] = $id;
+								break;
+							}
+						}
+					}
+				} catch ( \Throwable $e ) {
+					self::$heading_detected[ $kind ] = false;
+				}
+			}
+			$id = self::$heading_detected[ $kind ];
+			if ( ! $id ) {
+				return null;
+			}
+			$sources = self::heading_sources();
+			return isset( $sources[ $id ][ $kind ] ) ? array( 'id' => $id, 'name' => $sources[ $id ]['name'] ) + $sources[ $id ][ $kind ] : null;
+		}
+
+		/** Schema: "source" tells the extension, via one OPTIONS request, whether the theme heading can be edited here. */
+		public static function heading_schema( $kind ) {
+			$source = self::heading_source( $kind );
+			return array(
+				'description' => 'Theme page heading (Header Title) shown as the visible H1 (MKT Publisher SEO Bridge ' . self::VERSION . ').',
+				'type'        => array( 'object', 'null' ),
+				'context'     => array( 'edit' ),
+				'properties'  => array(
+					'source'       => array(
+						'type'     => 'string',
+						'enum'     => array( $source ? $source['id'] : 'none' ),
+						'readonly' => true,
+					),
+					'version'      => array(
+						'type'     => 'string',
+						'enum'     => array( self::VERSION ),
+						'readonly' => true,
+					),
+					'storage'      => array(
+						'type'     => 'string',
+						'readonly' => true,
+					),
+					'header_title' => array(
+						'type'        => 'string',
+						'maxLength'   => self::HEADING_MAX,
+						'description' => 'Heading text. Empty string clears it (the theme then shows its fallback, often the title).',
+					),
+				),
+				'arg_options' => array(
+					'validate_callback' => array( __CLASS__, 'validate_heading' ),
+					'sanitize_callback' => array( __CLASS__, 'sanitize_heading' ),
+				),
+			);
+		}
+
+		public static function validate_heading( $value, $request = null, $param = self::HEADING ) {
+			if ( null === $value ) {
+				return true;
+			}
+			if ( ! is_array( $value ) ) {
+				return new WP_Error( 'rest_invalid_type', sprintf( '%s must be an object.', $param ), array( 'status' => 400 ) );
+			}
+			if ( array_key_exists( 'header_title', $value ) ) {
+				if ( ! is_string( $value['header_title'] ) ) {
+					return new WP_Error( 'rest_invalid_type', sprintf( '%s[header_title] must be a string.', $param ), array( 'status' => 400 ) );
+				}
+				$length = function_exists( 'mb_strlen' ) ? mb_strlen( $value['header_title'] ) : strlen( $value['header_title'] );
+				if ( $length > self::HEADING_MAX ) {
+					return new WP_Error( 'rest_too_long', sprintf( '%1$s[header_title] must be at most %2$d characters long.', $param, self::HEADING_MAX ), array( 'status' => 400 ) );
+				}
+			}
+			return true;
+		}
+
+		/** Keep only header_title; the read-only parts (source, version, storage) and null are ignored on writes. */
+		public static function sanitize_heading( $value ) {
+			if ( ! is_array( $value ) || ! array_key_exists( 'header_title', $value ) || ! is_string( $value['header_title'] ) ) {
+				return null;
+			}
+			return array( 'header_title' => $value['header_title'] );
+		}
+
+		/**
+		 * Where one item's heading settings live: array( 'type' => 'post_meta'|'term_meta'|'option', 'name' => key,
+		 * 'value' => stored value ). Terms use term meta unless only the older per-term option exists.
+		 */
+		private static function heading_location( $kind, $id, array $source ) {
+			if ( 'term' === $kind ) {
+				$meta = get_term_meta( $id, $source['meta'], true );
+				if ( ( '' === $meta || null === $meta || false === $meta ) && function_exists( 'get_option' ) ) {
+					$option = get_option( $source['meta'] . '_' . $id, null );
+					if ( null !== $option && false !== $option && '' !== $option ) {
+						return array( 'type' => 'option', 'name' => $source['meta'] . '_' . $id, 'value' => $option );
+					}
+				}
+				return array( 'type' => 'term_meta', 'name' => $source['meta'], 'value' => $meta );
+			}
+			return array( 'type' => 'post_meta', 'name' => $source['meta'], 'value' => get_post_meta( $id, $source['meta'], true ) );
+		}
+
+		/** get_*_meta already unserializes; an option saved as a string by older code may not be. Never creates objects. */
+		private static function unserialize_heading( $value ) {
+			if ( is_string( $value ) && preg_match( '/^a:\d+:\{/', $value ) ) {
+				$data = @unserialize( $value, array( 'allowed_classes' => false ) ); // phpcs:ignore
+				return false === $data ? $value : $data;
+			}
+			return $value;
+		}
+
+		/** Read the heading of one item. Never throws. */
+		private static function read_heading( $kind, $id ) {
+			$source = self::heading_source( $kind );
+			$value  = array(
+				'source'       => $source ? $source['id'] : 'none',
+				'version'      => self::VERSION,
+				'storage'      => '',
+				'header_title' => '',
+			);
+			if ( ! $source ) {
+				return $value;
+			}
+			$where            = self::heading_location( $kind, $id, $source );
+			$value['storage'] = ( 'option' === $where['type'] ? 'option ' : '' ) . $where['name'] . '[' . $source['key'] . ']';
+			$stored           = self::unserialize_heading( $where['value'] );
+			if ( is_array( $stored ) && isset( $stored[ $source['key'] ] ) && is_scalar( $stored[ $source['key'] ] ) ) {
+				$value['header_title'] = (string) $stored[ $source['key'] ];
+			}
+			$value['has_settings'] = is_array( $stored ) && ! empty( $stored );
+			return $value;
+		}
+
+		/**
+		 * Change only the heading inside the item's settings array. Every other key of that array is kept as stored.
+		 * A settings value that is not an array (corrupt or another format) is never overwritten.
+		 *
+		 * @return true|WP_Error
+		 */
+		private static function write_heading( $kind, $id, $value ) {
+			$clean = self::sanitize_heading( $value );
+			if ( ! $clean ) {
+				return true;
+			}
+			$source = self::heading_source( $kind );
+			if ( ! $source ) {
+				return new WP_Error( 'mkt_heading_unsupported', __( 'No theme heading setting was found on this site, so the Header Title cannot be changed here.', self::TEXT_DOMAIN ), array( 'status' => 400 ) );
+			}
+			$cap = 'term' === $kind ? 'edit_term' : 'edit_post';
+			if ( ! current_user_can( $cap, $id ) ) {
+				return new WP_Error( 'rest_cannot_edit', __( 'Sorry, you are not allowed to edit the heading of this item.', self::TEXT_DOMAIN ), array( 'status' => rest_authorization_required_code() ) );
+			}
+			try {
+				$where  = self::heading_location( $kind, $id, $source );
+				$stored = self::unserialize_heading( $where['value'] );
+				if ( '' === $stored || null === $stored || false === $stored ) {
+					$stored = array();
+				}
+				if ( ! is_array( $stored ) ) {
+					return new WP_Error( 'mkt_heading_unreadable', __( 'The theme heading settings of this item are not stored in the expected format, so they were left unchanged.', self::TEXT_DOMAIN ), array( 'status' => 409 ) );
+				}
+				$text = self::seo_text( $clean['header_title'] );
+				$text = function_exists( 'mb_substr' ) ? mb_substr( $text, 0, self::HEADING_MAX ) : substr( $text, 0, self::HEADING_MAX );
+				if ( isset( $stored[ $source['key'] ] ) && (string) $stored[ $source['key'] ] === $text ) {
+					return true;
+				}
+				$stored[ $source['key'] ] = $text;
+				if ( 'option' === $where['type'] ) {
+					update_option( $where['name'], $stored );
+				} elseif ( 'term_meta' === $where['type'] ) {
+					update_term_meta( $id, $where['name'], wp_slash( $stored ) );
+				} else {
+					update_post_meta( $id, $where['name'], wp_slash( $stored ) );
+				}
+			} catch ( \Throwable $e ) {
+				return new WP_Error( 'mkt_heading_save_failed', __( 'The heading could not be saved.', self::TEXT_DOMAIN ), array( 'status' => 500 ) );
+			}
+			return true;
+		}
+
+		/** Status page line: which theme heading settings the extension can change. */
+		private static function heading_text() {
+			$parts = array();
+			foreach ( array( 'post' => __( 'posts and pages', self::TEXT_DOMAIN ), 'term' => __( 'categories', self::TEXT_DOMAIN ) ) as $kind => $label ) {
+				$source  = self::heading_source( $kind );
+				$parts[] = $label . ': ' . ( $source ? $source['name'] . ' (' . $source['meta'] . '[' . $source['key'] . '])' : __( 'none found', self::TEXT_DOMAIN ) );
+			}
+			return implode( '; ', $parts ) . '.';
+		}
+
+		public static function get_post_heading( $object ) {
+			try {
+				$post_id = isset( $object['id'] ) ? (int) $object['id'] : 0;
+				return $post_id && current_user_can( 'edit_post', $post_id ) ? self::read_heading( 'post', $post_id ) : null;
+			} catch ( \Throwable $e ) {
+				return null;
+			}
+		}
+
+		public static function update_post_heading( $value, $post ) {
+			$post_id = is_object( $post ) && isset( $post->ID ) ? (int) $post->ID : 0;
+			return $post_id ? self::write_heading( 'post', $post_id, $value ) : true;
+		}
+
+		public static function get_term_heading( $object ) {
+			try {
+				$term_id = isset( $object['id'] ) ? (int) $object['id'] : 0;
+				return $term_id && current_user_can( 'edit_term', $term_id ) ? self::read_heading( 'term', $term_id ) : null;
+			} catch ( \Throwable $e ) {
+				return null;
+			}
+		}
+
+		public static function update_term_heading( $value, $term ) {
+			$term_id = is_object( $term ) && isset( $term->term_id ) ? (int) $term->term_id : 0;
+			return $term_id ? self::write_heading( 'term', $term_id, $value ) : true;
 		}
 
 		/* ---------- Custom fields: Advanced Custom Fields and listed meta keys ("mkt_fields") ---------- */
@@ -2071,7 +2406,7 @@ if ( ! class_exists( 'MKT_SEO_Bridge', false ) ) {
 			$rows     = array(
 				array( __( 'Bridge version', self::TEXT_DOMAIN ), self::VERSION, true ),
 				array( __( 'SEO plugin', self::TEXT_DOMAIN ), $plugin, (bool) $keys ),
-				array( __( 'REST fields', self::TEXT_DOMAIN ), self::FIELD . ', ' . self::FIELDS . ', ' . self::BUILDER . ', ' . self::ELEMENTOR . ' ' . __( 'on posts, pages, products, other public post types and their categories and tags', self::TEXT_DOMAIN ), true ),
+				array( __( 'REST fields', self::TEXT_DOMAIN ), self::FIELD . ', ' . self::HEADING . ', ' . self::FIELDS . ', ' . self::BUILDER . ', ' . self::ELEMENTOR . ' ' . __( 'on posts, pages, products, other public post types and their categories and tags', self::TEXT_DOMAIN ), true ),
 				array(
 					__( 'Elementor layouts', self::TEXT_DOMAIN ),
 					self::elementor_active()
@@ -2080,6 +2415,11 @@ if ( ! class_exists( 'MKT_SEO_Bridge', false ) ) {
 						/* translators: %s: minimum Elementor version */
 						: sprintf( __( 'Elementor %s or later is not active. Layouts cannot be changed.', self::TEXT_DOMAIN ), self::ELEMENTOR_MIN ),
 					self::elementor_active(),
+				),
+				array(
+					__( 'Theme page heading', self::TEXT_DOMAIN ),
+					self::heading_text(),
+					(bool) ( self::heading_source( 'post' ) || self::heading_source( 'term' ) ),
 				),
 				array( __( 'Editor queue', self::TEXT_DOMAIN ), __( 'On. Changes prepared by the extension appear in the block editor with Apply and Dismiss buttons.', self::TEXT_DOMAIN ), true ),
 				array(

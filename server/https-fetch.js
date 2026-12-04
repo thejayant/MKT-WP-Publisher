@@ -23,12 +23,14 @@ function trustedCertificates() {
 }
 
 /**
- * Create a fetch-like function. Supports: method, headers, string/Buffer body, signal, redirect: 'error'.
- * Resolves to {ok, status, headers: {get(name)}, json()}; rejects like fetch, with the reason in error.cause.
+ * Create a fetch-like function. Supports: method, headers, string/Buffer body, signal, redirect: 'error' (3xx
+ * rejects) or 'follow'/'manual' (a 3xx is returned as it is; redirects are never followed here), maxBytes.
+ * Resolves to {ok, status, headers: {get(name)}, json(), text(), arrayBuffer()}; rejects like fetch, with the reason
+ * in error.cause.
  */
 function createHttpsFetch({ca = trustedCertificates()} = {}) {
   const agent = new https.Agent({keepAlive: true, ...(ca ? {ca} : {})});
-  return function httpsFetch(url, {method = 'GET', headers = {}, body, signal, redirect = 'follow'} = {}) {
+  return function httpsFetch(url, {method = 'GET', headers = {}, body, signal, redirect = 'follow', maxBytes = 50 * 1024 * 1024} = {}) {
     return new Promise((resolve, reject) => {
       const fail = cause => reject(Object.assign(new TypeError('fetch failed'), {cause}));
       if (signal?.aborted) return fail(Object.assign(new Error('This operation was aborted'), {name: 'AbortError', code: 'ABORT_ERR'}));
@@ -40,11 +42,29 @@ function createHttpsFetch({ca = trustedCertificates()} = {}) {
           return fail(new Error('unexpected redirect (HTTP ' + response.statusCode + ')'));
         }
         const chunks = [];
-        response.on('data', chunk => chunks.push(chunk));
-        response.on('error', fail);
+        let size = 0;
+        let tooLarge = false;
+        response.on('data', chunk => {
+          if (tooLarge) return;
+          size += chunk.length;
+          if (size > maxBytes) {
+            // Reject once, then stop reading quietly (destroying with an error would surface as an unhandled one).
+            tooLarge = true;
+            signal?.removeEventListener('abort', onAbort);
+            fail(new Error('response too large'));
+            response.destroy();
+            return;
+          }
+          chunks.push(chunk);
+        });
+        response.on('error', error => {
+          if (!tooLarge) fail(error);
+        });
         response.on('end', () => {
+          if (tooLarge) return;
           signal?.removeEventListener('abort', onAbort);
-          const text = Buffer.concat(chunks).toString('utf8');
+          const buffer = Buffer.concat(chunks);
+          const text = buffer.toString('utf8');
           resolve({
             ok: response.statusCode >= 200 && response.statusCode < 300,
             status: response.statusCode,
@@ -53,6 +73,8 @@ function createHttpsFetch({ca = trustedCertificates()} = {}) {
               return Array.isArray(value) ? value.join(', ') : value ?? null;
             }},
             json: async () => JSON.parse(text),
+            text: async () => text,
+            arrayBuffer: async () => buffer,
           });
         });
       });
@@ -62,6 +84,7 @@ function createHttpsFetch({ca = trustedCertificates()} = {}) {
         signal?.removeEventListener('abort', onAbort);
         fail(error);
       });
+      // A rejected or resolved promise ignores later calls, so a late socket error after a cap is harmless.
       request.end(body);
     });
   };
