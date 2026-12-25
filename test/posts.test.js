@@ -17,7 +17,7 @@ test('publication requires confirmation; published/future posts are protected',a
  const m=mock([{id:1,status:'publish',title:{raw:'T'}},{id:1,status:'future',title:{raw:'T'}},{id:1,status:'publish',title:{raw:'T'}}]);const call=makeService(env,m.f);
  await assert.rejects(call('publish_post',{site_id:'site-a',post_id:1,confirm_title:'T',confirm_publish:false}),/must be true/);
  await assert.rejects(call('update_draft',{site_id:'site-a',post_id:1,title:'change'}),/this one is publish. To change a published post, use edit_published_post/);
- await assert.rejects(call('publish_post',{site_id:'site-a',post_id:1,confirm_title:'T',confirm_publish:true}),/draft or pending/);
+ await assert.rejects(call('publish_post',{site_id:'site-a',post_id:1,confirm_title:'T',confirm_publish:true}),/is scheduled.*pass publish_date/);
  const result=await call('publish_post',{site_id:'site-a',post_id:1,confirm_title:'T',confirm_publish:true});assert.equal(result.data.status,'publish');assert(m.calls.every(c=>c.o.method==='GET'));
 });
 test('empty and invalid update content/slug rejected without requests',async()=>{
@@ -35,10 +35,10 @@ test('B4: update_draft with no fields is rejected without requests',async()=>{
  const m=mock([]);await assert.rejects(makeService(env,m.f)('update_draft',{site_id:'site-a',post_id:1}),/at least one field/);assert.equal(m.calls.length,0);
 });
 test('F2: list_posts defaults to drafts/pending, supports all and search, returns compact items',async()=>{
- const m=mock([[{id:4,status:'draft',title:{raw:'Spring',rendered:'Spring'},slug:'spring',link:'https://a.example/?p=4',author:2,modified_gmt:'2026-10-19T10:00:00'}],[{id:5,status:'publish',title:{raw:'Live'},slug:'live',link:'https://a.example/live'}]]);const call=makeService(env,m.f);
+ const m=mock([[{id:4,status:'draft',title:{raw:'Spring',rendered:'Spring'},slug:'spring',link:'https://a.example/?p=4',author:2,date_gmt:'2026-10-19T10:00:00',modified_gmt:'2026-10-19T10:00:00'}],[{id:5,status:'publish',title:{raw:'Live'},slug:'live',link:'https://a.example/live'}]]);const call=makeService(env,m.f);
  const r=await call('list_posts',{site_id:'site-a',search:'spring & co'});
  assert.match(m.calls[0].u,/^https:\/\/a\.example\/wp-json\/wp\/v2\/posts\?context=edit&per_page=50&page=1&status=draft,pending&orderby=modified&order=desc&search=spring%20%26%20co&_fields=/);
- assert.deepEqual(r.data.items[0],{post_id:4,status:'draft',title:'Spring',slug:'spring',url:'https://a.example/?p=4',author:2,modified_gmt:'2026-10-19T10:00:00',preview_url:'https://a.example/?p=4&preview=true'});assert.equal(r.data.has_more,false);
+ assert.deepEqual(r.data.items[0],{post_id:4,status:'draft',title:'Spring',slug:'spring',url:'https://a.example/?p=4',author:2,date_gmt:'2026-10-19T10:00:00',modified_gmt:'2026-10-19T10:00:00',preview_url:'https://a.example/?p=4&preview=true'});assert.equal(r.data.has_more,false);
  const all=await call('list_posts',{site_id:'site-a',status:'all',page:2});assert.match(m.calls[1].u,/status=draft,pending,future,publish,private/);assert.match(m.calls[1].u,/page=2/);assert(!('preview_url' in all.data.items[0]));
  await assert.rejects(call('list_posts',{site_id:'site-a',status:'trash'}),/must be one of/);assert.equal(m.calls.length,2);
 });
@@ -78,7 +78,7 @@ test('F6: schedule_post validates title, time and status, then sets future with 
  await assert.rejects(call('schedule_post',{site_id:'site-a',post_id:40,publish_at:iso,confirm_title:'Launch',confirm_schedule:true}),/this one is publish/);
  const w=await call('schedule_post',{site_id:'site-a',post_id:40,publish_at:iso,confirm_title:'Launch',confirm_schedule:true});assert.match(w.data.warning,/not future/);
  const bad=mock(Array.from({length:6},()=>({id:41,status:'draft',title:{raw:'Launch'}})));const call2=makeService(env,bad.f);
- for(const [publish_at,re] of [['2026-11-02 09:00','ISO 8601'],['2026-11-02T09:00:00','ISO 8601'],[new Date(Date.now()+60000).toISOString(),'2 minutes'],[new Date(Date.now()+3*366*86400000).toISOString(),'2 years']])await assert.rejects(call2('schedule_post',{site_id:'site-a',post_id:41,publish_at,confirm_title:'Launch',confirm_schedule:true}),new RegExp(re));
+ for(const [publish_at,re] of [['2 November 2026','ISO 8601'],['2026-11-02','needs a time'],[new Date(Date.now()+60000).toISOString(),'2 minutes'],[new Date(Date.now()+3*366*86400000).toISOString(),'2 years']])await assert.rejects(call2('schedule_post',{site_id:'site-a',post_id:41,publish_at,confirm_title:'Launch',confirm_schedule:true}),new RegExp(re));
  await assert.rejects(call2('schedule_post',{site_id:'site-a',post_id:41,publish_at:iso,confirm_title:'Other',confirm_schedule:true}),/does not match/);
  assert(bad.calls.every(c=>c.o.method==='GET'));
  await assert.rejects(call2('schedule_post',{site_id:'site-a',post_id:41,publish_at:iso,confirm_title:'Launch',confirm_schedule:false}),/must be true/);
@@ -198,7 +198,7 @@ test('1.5: publish_post can back-date, and publish now a draft that has a future
   await makeService(env, f.f)('publish_post', {site_id: 'site-a', post_id: 90, publish_date: now, confirm_title: 'Old news', confirm_publish: true});
   assert.equal(JSON.parse(f.calls[1].o.body).status, 'publish');
 
-  for (const [publish_date, re] of [[new Date(Date.now() + 3600000).toISOString(), /now or in the past\. To publish later, use schedule_post/], ['2025-03-01 10:00', /ISO 8601/], ['1980-01-01T00:00:00Z', /too far in the past/]]) {
+  for (const [publish_date, re] of [[new Date(Date.now() + 3600000).toISOString(), /now or in the past \(.*To publish later, use schedule_post/], ['1 March 2025', /ISO 8601/], ['1980-01-01T00:00:00Z', /too far in the past/]]) {
     const bad = mock([draft]);
     await assert.rejects(makeService(env, bad.f)('publish_post', {site_id: 'site-a', post_id: 90, publish_date, confirm_title: 'Old news', confirm_publish: true}), re);
     assert(bad.calls.every(c => c.o.method === 'GET'));

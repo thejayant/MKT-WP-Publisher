@@ -6,14 +6,14 @@ const {markdownToHtml} = require('../markdown.js');
 const {outline, applyChanges} = require('../blocks.js');
 const {detectBuilder, requireNotBuilder} = require('../builders.js');
 const {contentChange, contentLoss, requireNoContentLoss} = require('../content.js');
+const {parseDate, toGmt, pastDateGmt, plannedDateGmt, MAX_AHEAD_MS} = require('../dates.js');
+const {insertsImage, resolveImages} = require('../images.js');
 const {raw, paged, checkText} = require('../util.js');
 const {routeBridge, requireHeading, missingSeoReason} = require('../bridge.js');
 
 const ALL_STATUSES = 'draft,pending,future,publish,private';
 const EDITABLE_STATUSES = ['draft', 'pending', 'future', 'publish', 'private'];
-const ISO_WITH_ZONE = /^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)$/i;
 const MIN_SCHEDULE_AHEAD_MS = 2 * 60 * 1000;
-const MAX_SCHEDULE_AHEAD_MS = 2 * 366 * 86400000;
 // WordPress internals that are not content and must never be edited through this tool.
 const INTERNAL_TYPES = new Set(['attachment', 'nav_menu_item', 'wp_block', 'wp_template', 'wp_template_part', 'wp_global_styles', 'wp_navigation', 'wp_font_family', 'wp_font_face', 'revision', 'customize_changeset', 'oembed_cache', 'user_request', 'wp_changeset', 'custom_css']);
 
@@ -232,30 +232,33 @@ async function requireFreeSlug(ctx, pc, slug, ownId) {
   if (other) throw new Error('Slug already exists on site ' + ctx.site.site_id + ' at ' + pc.kind + ' ID ' + other.id + '. ' + (ownId ? 'Choose another slug.' : 'Read or update that ' + pc.kind + ' instead.'));
 }
 
-/** Parse an ISO 8601 date-time that carries a timezone; returns epoch ms. */
-function parseZoned(value, name, example) {
-  if (!ISO_WITH_ZONE.test(value) || Number.isNaN(Date.parse(value))) {
-    throw new Error(name + ' must be an ISO 8601 date-time with a timezone, for example ' + example + '.');
-  }
-  return Date.parse(value);
+/** Moving the date of a scheduled post publishes it at another time (or at once), so it needs schedule_post's approval. */
+function requireNotScheduled(pc, current) {
+  if (current.status === 'future') throw new Error('This ' + pc.kind + ' is scheduled, so changing its date changes when it goes public. Use schedule_post for another future time, or publish_post with publish_date to publish it now with a back date. Nothing was saved.');
 }
 
-/** A back date (or now) for publishing: not in the future, so WordPress publishes instead of scheduling. */
-function pastDateGmt(value) {
-  const when = parseZoned(value, 'publish_date', '2025-03-01T10:00:00+05:30');
-  if (when > Date.now() + 60000) throw new Error('publish_date must be now or in the past. To publish later, use schedule_post.');
-  if (when < Date.UTC(1990, 0, 1)) throw new Error('publish_date is too far in the past.');
-  // WordPress takes date_gmt without a zone suffix.
-  return new Date(when).toISOString().slice(0, 19);
+/** What the caller should know about a date saved on a draft: the date itself, and that it publishes nothing. */
+function plannedDate(p, date_gmt) {
+  if (p.date_gmt !== undefined && p.date_gmt !== date_gmt) return {publish_date_gmt: p.date_gmt, warning: 'WordPress saved the date as ' + p.date_gmt + ' GMT instead of ' + date_gmt + ' GMT.'};
+  const future = Date.parse(date_gmt + 'Z') > Date.now();
+  return {publish_date_gmt: date_gmt + 'Z', next: 'Still a draft. After approval, ' + (future ? 'schedule_post with this time publishes it then.' : 'publish_post publishes it with this back date.')};
+}
+
+/** Images can be placed between blocks, but not inside a layout made of a page builder's shortcodes. */
+function requireImagePlace(ctx, current, pc, args) {
+  const builder = detectBuilder(current);
+  if (builder && insertsImage(args.changes) && args.allow_page_builder !== true) {
+    throw new Error('This ' + pc.kind + ' on site ' + ctx.site.site_id + ' is built with ' + builder.name + ', so an inserted image would land outside its layout. Add the image in ' + builder.name + ' (upload_image puts it in the media library). Pass allow_page_builder: true only if the user explicitly wants this anyway. Nothing was saved.');
+  }
 }
 
 /** Shared by update_draft and edit_published_post: validate, check status and slug, write, report. */
 async function updateExisting(ctx, args, {statuses, toolName, live}) {
   const pc = await postContext(ctx, args);
   const {body, written} = await prepareWrite(ctx, args, pc);
-  if (live && args.publish_date !== undefined) body.date_gmt = pastDateGmt(args.publish_date);
+  if (args.publish_date !== undefined) body.date_gmt = await (live ? pastDateGmt : plannedDateGmt)(ctx, args.publish_date);
   if (!Object.keys(body).length) {
-    throw new Error(toolName + ' needs at least one field to change (title, content, slug, excerpt, categories, tags, featured_media, author, parent, seo, header_title' + (live ? ', publish_date' : '') + ').');
+    throw new Error(toolName + ' needs at least one field to change (title, content, slug, excerpt, categories, tags, featured_media, author, parent, seo, header_title, publish_date).');
   }
   const current = await readCurrent(ctx, args, pc);
   if (!statuses.includes(current.status)) {
@@ -263,13 +266,20 @@ async function updateExisting(ctx, args, {statuses, toolName, live}) {
     throw new Error(toolName + ' works on ' + statuses.join('/') + ' ' + pc.kind + 's only; this one is ' + current.status + '.' + hint);
   }
   if (live) requireTitle(ctx, args, pc, current);
+  if (body.date_gmt !== undefined) requireNotScheduled(pc, current);
   if (body.content !== undefined) {
     requireNotBuilder(ctx, current, pc.kind, {wholeContent: true, allow: args.allow_page_builder === true});
     requireNoContentLoss(ctx, pc.kind, args.post_id, current.content?.raw, body.content, args.allow_content_loss === true);
   }
   if (body.slug !== undefined && body.slug !== current.slug) await requireFreeSlug(ctx, pc, body.slug, current.id);
-  const out = written(await ctx.request(pc.route + '/' + args.post_id, {method: 'POST', body}));
+  const saved = await ctx.request(pc.route + '/' + args.post_id, {method: 'POST', body});
+  const out = written(saved);
   const warnings = [out.warning];
+  if (body.date_gmt !== undefined) {
+    const {warning, ...date} = live ? {published_at_gmt: body.date_gmt + 'Z'} : plannedDate(saved, body.date_gmt);
+    Object.assign(out, date);
+    warnings.push(warning);
+  }
   if (body.slug !== undefined && out.slug !== undefined && out.slug !== body.slug) warnings.push('WordPress saved the slug as ' + out.slug + ' instead of ' + body.slug + '.');
   if (out.status !== undefined && out.status !== current.status) warnings.push('Its status changed from ' + current.status + ' to ' + out.status + '. Check the ' + pc.kind + ' in WordPress.');
   if (live && body.slug !== undefined && body.slug !== current.slug) warnings.push('The public URL changed; old links to it may break unless the site redirects them.');
@@ -305,12 +315,15 @@ const sameValue = (a, b) => {
 async function proposeEdit(ctx, args, pc) {
   const blockMode = args.changes !== undefined;
   const {body} = await prepareWrite(ctx, args, pc);
-  if (args.publish_date !== undefined) body.date_gmt = pastDateGmt(args.publish_date);
-  if (blockMode && Object.keys(body).length) throw new Error('Pass either changes (block edits, as for edit_blocks) or fields to change (as for update_draft and edit_published_post), not both.');
-  if (!blockMode && !Object.keys(body).length) throw new Error('Pass the fields to change (title, content, slug, excerpt, categories, tags, featured_media, author, parent, seo, header_title, publish_date), or changes as for edit_blocks.');
+  if (blockMode && (Object.keys(body).length || args.publish_date !== undefined)) throw new Error('Pass either changes (block edits, as for edit_blocks) or fields to change (as for update_draft and edit_published_post), not both.');
+  if (!blockMode && !Object.keys(body).length && args.publish_date === undefined) throw new Error('Pass the fields to change (title, content, slug, excerpt, categories, tags, featured_media, author, parent, seo, header_title, publish_date), or changes as for edit_blocks.');
   const current = await readCurrent(ctx, args, pc);
   if (!EDITABLE_STATUSES.includes(current.status)) throw new Error('Only draft, pending, scheduled, published or private ' + pc.kind + 's can be edited; this one is ' + current.status + '.');
   const live = ['publish', 'private'].includes(current.status);
+  if (args.publish_date !== undefined) {
+    requireNotScheduled(pc, current);
+    body.date_gmt = await (live ? pastDateGmt : plannedDateGmt)(ctx, args.publish_date);
+  }
   const warnings = [];
 
   let before;
@@ -318,7 +331,8 @@ async function proposeEdit(ctx, args, pc) {
   let blockChanges;
   if (blockMode) {
     before = rawContent(ctx, pc, current);
-    const applied = applyChanges(before, args.changes);
+    requireImagePlace(ctx, current, pc, args);
+    const applied = applyChanges(before, await resolveImages(ctx, args.changes));
     if (applied.content === before) throw new Error('The changes leave the content exactly as it is.');
     ({content: after, diff: blockChanges} = applied);
   } else if (body.content !== undefined) {
@@ -352,7 +366,6 @@ async function proposeEdit(ctx, args, pc) {
     warnings.push('This ' + pc.kind + ' is built with ' + builder.name + '. Applying this content change will be refused unless the user explicitly wants it anyway (allow_page_builder: true); ' + (builder.storage === 'meta' ? 'it would not change the page.' : 'it would remove the builder layout. Use edit_blocks with replace_text for text changes.'));
   }
   if (live && body.slug !== undefined && body.slug !== current.slug) warnings.push('Changing the slug changes the public URL; old links may break unless the site redirects them.');
-  if (!live && body.date_gmt !== undefined) warnings.push('publish_date applies to published ' + pc.kind + 's. To publish this one with a date, use publish_post with publish_date.');
   if (!fields.length && after === undefined) warnings.push('Every value given is already the current one; applying this changes nothing.');
 
   const tool = blockMode ? 'edit_blocks' : live ? 'edit_published_post' : 'update_draft';
@@ -387,7 +400,7 @@ module.exports = {
     const page = args.page || 1;
     const meta = {};
     const status = args.status === 'all' ? ALL_STATUSES : args.status || 'draft,pending';
-    const posts = await ctx.request(pc.route + '?context=edit&per_page=50&page=' + page + '&status=' + status + '&orderby=modified&order=desc&search=' + encodeURIComponent(args.search || '') + '&_fields=id,type,status,link,slug,title,author,modified_gmt', {meta});
+    const posts = await ctx.request(pc.route + '?context=edit&per_page=50&page=' + page + '&status=' + status + '&orderby=modified&order=desc&search=' + encodeURIComponent(args.search || '') + '&_fields=id,type,status,link,slug,title,author,date_gmt,modified_gmt', {meta});
     const items = posts.map(p => ({
       post_id: p.id,
       ...(p.type ? {post_type: p.type} : {}),
@@ -396,6 +409,7 @@ module.exports = {
       slug: p.slug,
       url: p.link,
       author: p.author,
+      date_gmt: p.date_gmt,
       modified_gmt: p.modified_gmt,
       ...pc.preview(p),
     }));
@@ -426,7 +440,13 @@ module.exports = {
     if (pc.slug === 'product') throw new Error('Create new WooCommerce products in WordPress (Products > Add New), so price and stock are set up correctly; then edit them here with update_product, update_draft or edit_published_post.');
     const {body, written} = await prepareWrite(ctx, args, pc);
     await requireFreeSlug(ctx, pc, args.slug);
-    return ctx.result(written(await ctx.request(pc.route, {method: 'POST', body: {...body, status: 'draft'}})));
+    if (args.publish_date !== undefined) body.date_gmt = await plannedDateGmt(ctx, args.publish_date);
+    const saved = await ctx.request(pc.route, {method: 'POST', body: {...body, status: 'draft'}});
+    const out = written(saved);
+    if (body.date_gmt === undefined) return ctx.result(out);
+    const date = plannedDate(saved, body.date_gmt);
+    const warning = [out.warning, date.warning].filter(Boolean).join(' ');
+    return ctx.result({...out, ...date, ...(warning ? {warning} : {})});
   },
 
   // Drafts, pending and scheduled posts. A scheduled post keeps its publish time.
@@ -462,7 +482,8 @@ module.exports = {
     if (!EDITABLE_STATUSES.includes(current.status)) throw new Error('edit_blocks works on draft, pending, scheduled, published or private ' + pc.kind + 's; this one is ' + current.status + '.');
     requireNotBuilder(ctx, current, pc.kind, {wholeContent: false, allow: args.allow_page_builder === true});
     const before = rawContent(ctx, pc, current);
-    const {content, diff, edits} = applyChanges(before, args.changes);
+    requireImagePlace(ctx, current, pc, args);
+    const {content, diff, edits} = applyChanges(before, await resolveImages(ctx, args.changes));
     if (content === before) throw new Error('The changes leave the content exactly as it is. Nothing was saved.');
     requireNoContentLoss(ctx, pc.kind, args.post_id, before, content, args.allow_content_loss === true);
     const saved = await ctx.request(pc.route + '/' + args.post_id, {method: 'POST', body: {content}});
@@ -544,9 +565,10 @@ module.exports = {
       if (args.publish_date !== undefined) throw new Error('This ' + pc.kind + ' is already published. To change its date, use edit_published_post with publish_date.');
       return ctx.result(pc.summarize(current));
     }
-    if (!['draft', 'pending'].includes(current.status)) throw new Error('Only draft or pending ' + pc.kind + 's can be published with this tool.');
+    if (current.status === 'future' && args.publish_date === undefined) throw new Error('This ' + pc.kind + ' is scheduled for ' + current.date_gmt + ' GMT. To publish it now instead, pass publish_date (now or a back date). Nothing was changed.');
+    if (!['draft', 'pending', 'future'].includes(current.status)) throw new Error('Only draft, pending or scheduled ' + pc.kind + 's can be published with this tool.');
     // publish_date back-dates the post (or sets it to now); without it the post's own date must not be in the future.
-    const date_gmt = args.publish_date !== undefined ? pastDateGmt(args.publish_date) : undefined;
+    const date_gmt = args.publish_date !== undefined ? await pastDateGmt(ctx, args.publish_date) : undefined;
     const dateGmt = current.date_gmt;
     const when = typeof dateGmt === 'string' ? Date.parse(/(?:Z|[+-]\d\d:\d\d)$/.test(dateGmt) ? dateGmt : dateGmt + 'Z') : NaN;
     if (date_gmt === undefined && when > Date.now() + 60000) {
@@ -563,14 +585,13 @@ module.exports = {
     await prepareWrite(ctx, args, pc);
     const current = await readCurrent(ctx, args, pc);
     requireTitle(ctx, args, pc, current);
-    const when = parseZoned(args.publish_at, 'publish_at', '2026-11-02T09:00:00+05:30 or 2026-11-02T03:30:00Z');
+    const when = await parseDate(ctx, args.publish_at, 'publish_at');
     if (when < Date.now() + MIN_SCHEDULE_AHEAD_MS) throw new Error('publish_at must be at least 2 minutes in the future. To publish now, use publish_post.');
-    if (when > Date.now() + MAX_SCHEDULE_AHEAD_MS) throw new Error('publish_at must be within 2 years.');
+    if (when > Date.now() + MAX_AHEAD_MS) throw new Error('publish_at must be within 2 years.');
     if (!['draft', 'pending', 'future'].includes(current.status)) {
-      throw new Error('Only draft, pending or scheduled ' + pc.kind + 's can be scheduled with this tool (this one is ' + current.status + ').');
+      throw new Error('Only draft, pending or scheduled ' + pc.kind + 's can be scheduled with this tool (this one is ' + current.status + ').' + (current.status === 'publish' ? ' Take it back to draft with unpublish_post first.' : ''));
     }
-    // WordPress takes date_gmt without a zone suffix.
-    const date_gmt = new Date(when).toISOString().slice(0, 19);
+    const date_gmt = toGmt(when);
     const scheduled = pc.summarize(await ctx.request(pc.route + '/' + args.post_id, {method: 'POST', body: {status: 'future', date_gmt}}));
     const out = {...scheduled, publish_at_gmt: date_gmt + 'Z'};
     if (scheduled.status === 'future') return ctx.result(out);

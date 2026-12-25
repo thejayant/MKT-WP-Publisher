@@ -113,22 +113,23 @@ Write.
 
 | Arg | Type | Notes |
 | --- | --- | --- |
-| `file_name` | string, required | Bare filename inside this site's image folder |
+| `file_name` | string | Bare filename inside this site's image folder. Pass this or `image_url` |
+| `image_url` | string | Link to an image anyone can open: the file itself, or a public Google Drive, Dropbox, GitHub or Google Images link. `http://` is fetched as `https://` |
 | `alt_text` | string, required | not blank |
 | `title` | string | Defaults to the sanitised filename without extension |
 | `featured_for_post_id` | integer ≥ 1 | Also set the image as this draft's featured image |
 | `post_type` | `post` \| `page` | For `featured_for_post_id`; default `post` |
 
-**Returns `data`:** `{ media_id, url, alt_text, html, featured_for_post_id? }`. `html` is a ready-to-paste `<figure class="wp-block-image"><img … class="wp-image-ID" /></figure>`.
+**Returns `data`:** `{ media_id, url, alt_text, html, block, featured_for_post_id?, reused? }`. `block` is a ready-to-paste core/image block, `html` the same figure for classic content. `reused: true` means the link was already in this site's media library and nothing was uploaded.
 
 **Rules:**
 - Types: `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.avif` (AVIF needs WordPress 6.5+). The file's content must match its extension, so a renamed file is refused before anything is sent.
 - At most 20 MB. No subfolders, `..` or symlinks out of the folder.
-- With `featured_for_post_id`, the target must be a draft or pending post/page. It's checked **before** uploading.
+- With `featured_for_post_id`, the target must be a draft, pending or scheduled post/page. It's checked **before** uploading.
 
 **Partial failure:** if the metadata or featured-image step fails, the error gives the `media_id` that already exists. Don't upload it again; use `update_draft` with `featured_media` instead.
 
-Uploading from a URL is deliberately not supported: the server only sends files from the folder you chose.
+**Links:** downloaded without credentials, over https, at most 20 MB, up to 5 redirects and 60 s. Private, local and reserved addresses are refused, also when a name resolves or redirects to one.
 
 ## create_term
 Write.
@@ -144,6 +145,9 @@ Write.
 **Returns `data`:** `{ term_id, taxonomy, name, slug, parent?, existing }`
 
 Searches the site first. If a term already has the same name (case-insensitive, entities decoded) or the same slug, it is returned with `existing: true` and nothing is created.
+
+## Dates
+`publish_date` and `publish_at` are ISO 8601. With a timezone (`2026-11-02T09:00:00+05:30`, `…Z`) they are used as given; without one (`2026-11-02T09:00:00`) they are read in the website's timezone, daylight saving included. `publish_date` may be a date alone, which means 09:00.
 
 ## create_draft
 Write.
@@ -162,6 +166,7 @@ Write.
 | `author` | integer ≥ 1 | `author_id` from `list_authors`; needs an Editor/Admin connection |
 | `parent` | integer ≥ 0 | pages only; parent page ID, `0` = top level |
 | `seo` | object | `{ title?, description?, focus_keyword? }`, at least one; see [SEO fields](#seo-fields) |
+| `publish_date` | string | date the draft carries, past or up to 2 years ahead; it stays a draft. See [Dates](#dates) |
 
 `excerpt`, `categories` and `tags` are for posts only.
 
@@ -170,7 +175,7 @@ Write.
 Status is always `draft`. Fails if the slug already exists for that post type in draft, pending, future, publish or private.
 
 ## update_draft
-Write. For `draft`, `pending` and scheduled (`future`) posts. A scheduled post keeps its publish time; to move the time use `schedule_post`, to cancel it use `unpublish_post`. Published posts are refused (use `edit_published_post`).
+Write. For `draft`, `pending` and scheduled (`future`) posts. A scheduled post keeps its publish time (`publish_date` is refused for it); to move the time use `schedule_post`, to cancel it use `unpublish_post`. Published posts are refused (use `edit_published_post`).
 
 Args: `post_id` (required), `post_type` (the same one the item was created with), optional `expected_modified_gmt`, plus at least one `create_draft` field. `content_format` needs `content`. Calling it with no field to change is an error and sends nothing. `featured_media: 0` removes the featured image.
 
@@ -184,7 +189,7 @@ Write. **Changes public content immediately.** Use only after the user explicitl
 Args: `post_id` (required), `post_type`, `confirm_title` (required: the **current** title, even when changing the title), `confirm_edit: true` (required), optional `expected_modified_gmt`, plus at least one field from `create_draft` (`title`, `content`/`content_format`, `slug`, `excerpt`, `categories`, `tags`, `featured_media`, `author`, `parent`, `seo`) or `publish_date`.
 
 - Works on `publish` and `private` posts/pages only; drafts and scheduled posts point to `update_draft`.
-- `publish_date`: ISO 8601 with a timezone, now or in the past. It changes the post's date (back-dating).
+- `publish_date`: now or in the past, see [Dates](#dates). It changes the post's date (back-dating).
 - A changed `slug` is checked against other posts, and the result warns that the public URL changed.
 - To swap images: upload with `upload_image`, then pass the new `media_id` as `featured_media`, or put its `html` into `content`.
 - To change the meta title/description: `seo: { title, description }` (needs the SEO Bridge plugin).
@@ -200,13 +205,13 @@ Write. **Use only after the user explicitly approves this site and this post.**
 | `post_id` | integer ≥ 1, required | |
 | `confirm_title` | string, required | Must match the current title (whitespace-normalised) |
 | `confirm_publish` | `true`, required | |
-| `publish_date` | string | optional back date: ISO 8601 with a timezone, now or in the past |
+| `publish_date` | string | optional back date, now or in the past; see [Dates](#dates) |
 | `expected_modified_gmt` | string | optional concurrency guard |
 
 **Behaviour:**
 - Title mismatch → error, nothing changes.
 - Already `publish` → returns the summary, no write. With `publish_date` → error pointing to `edit_published_post`.
-- Status other than `draft`/`pending` → error.
+- Scheduled (`future`) → published now only with `publish_date`; otherwise an error. Other statuses → error.
 - With `publish_date`: sends `{ status: 'publish', date_gmt }` and returns `published_at_gmt`. A future `publish_date` is refused (use `schedule_post`).
 - Without `publish_date`: a `date_gmt` more than 60 s in the future → error pointing to `schedule_post`, or to `publish_date` to publish now.
 - WordPress returns a status other than `publish` → summary plus `warning`.
@@ -218,13 +223,13 @@ Write. **Use only after the user explicitly approves this site, this post and th
 | --- | --- | --- |
 | `post_type` | `post` \| `page` | default `post` |
 | `post_id` | integer ≥ 1, required | |
-| `publish_at` | string, required | ISO 8601 with a timezone: `2026-11-02T09:00:00+05:30` or `2026-11-02T03:30:00Z` |
+| `publish_at` | string, required | `2026-11-02T09:00:00` (the website's time) or `2026-11-02T09:00:00+05:30`; see [Dates](#dates) |
 | `confirm_title` | string, required | Must match the current title (whitespace-normalised) |
 | `confirm_schedule` | `true`, required | |
 | `expected_modified_gmt` | string | optional concurrency guard |
 
 **Behaviour:**
-- The time must be at least 2 minutes and at most 2 years ahead. A time without a timezone is refused, so nothing depends on the site's timezone setting.
+- The time must be at least 2 minutes and at most 2 years ahead. A date without a time is refused.
 - Works on `draft`, `pending` and already-scheduled (`future`) posts. Calling it again on a scheduled post moves the time.
 - Sends `{ status: 'future', date_gmt }`.
 - **Returns `data`:** the summary plus `publish_at_gmt`. If WordPress returns a status other than `future`, a `warning` is added.
@@ -293,6 +298,7 @@ Each change is one of:
 - `{ "block": "1", "replace_text": { "find": "…", "with": "…", "all": false } }`: text inside that block's own HTML. Text in nested blocks is targeted by their own number.
 - `{ "replace_text": { "find": "…", "with": "…", "all": false } }`: anywhere in the content, outside block delimiters and attributes.
 - `{ "block": "5", "acf_data": { "field_name": "value" } }`: existing fields of an ACF block. Text, numbers or true/false.
+- `{ "insert_image": { "media_id": 70, "alt_text": "…", "caption": "…", "size": "large" }, "after": "2" }` (or `"before"`): an image from this site's media library next to a top-level block. Only `media_id` is required, if the item has alt text.
 
 **Rules:**
 - The text must match exactly once, unless `all: true`. If it isn't found as written, it's retried HTML-escaped (`&` → `&amp;`).
@@ -568,7 +574,7 @@ With `content_format: 'markdown'`, `content` is converted to HTML locally before
 | `… applies to posts only` / `parent applies to pages only` | Wrong field for this `post_type`. |
 | `publish_date must be now or in the past` | For a future time use `schedule_post`. |
 | `edit_published_post works on publish/private …` / `update_draft works on draft/pending/future …` | Use the other tool for that status. |
-| `publish_at must …` | Use ISO 8601 with a timezone, between 2 minutes and 2 years ahead. |
+| `publish_at must …` | Use an ISO 8601 date and time, between 2 minutes and 2 years ahead. |
 | `… changed since you read it` | Someone edited the post in WordPress. Read it again with `get_post` and check with the user. Nothing was written. |
 | `The content of X is …, but its extension says …` | The file was renamed or exported wrongly. Re-export it. Nothing was uploaded. |
 | `Slug already exists … Choose another slug.` | `update_draft` was given a slug another post uses. |

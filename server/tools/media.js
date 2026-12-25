@@ -4,6 +4,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const {MAX_IMAGE_BYTES, IMAGE_TYPES} = require('../constants.js');
+const {imageMarkup} = require('../images.js');
 
 const MAX_LISTED = 500;
 const SNIFF_BYTES = 16;
@@ -29,8 +30,6 @@ async function readHead(file) {
     await handle.close();
   }
 }
-
-const escapeAttr = text => String(text).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
 function requireFolder(ctx) {
   if (!ctx.site.image_dir) throw new Error('Select a blog image folder for this website in extension settings.');
@@ -110,7 +109,7 @@ module.exports = {
       const pc = await require('./posts.js').postContext(ctx, args);
       route = pc.route;
       const target = await ctx.request(route + '/' + args.featured_for_post_id + '?context=edit');
-      if (!['draft', 'pending'].includes(target.status)) throw new Error('featured_for_post_id must be a draft or pending ' + pc.kind + '; nothing was uploaded.');
+      if (!['draft', 'pending', 'future'].includes(target.status)) throw new Error('featured_for_post_id must be a draft, pending or scheduled ' + pc.kind + ' (this one is ' + target.status + '); nothing was uploaded. For a published one, upload without featured_for_post_id, then set featured_media with edit_published_post after the user approves.');
     }
 
     const safeName = path.basename(file).replace(/[^a-zA-Z0-9._-]/g, '_');
@@ -120,8 +119,9 @@ module.exports = {
       upload: true,
       headers: {'Content-Type': mime, 'Content-Disposition': 'attachment; filename="' + safeName + '"'},
     });
+    let details;
     try {
-      await ctx.request('/media/' + media.id, {method: 'POST', body: {alt_text: args.alt_text, title: args.title || path.parse(safeName).name}});
+      details = await ctx.request('/media/' + media.id, {method: 'POST', body: {alt_text: args.alt_text, title: args.title || path.parse(safeName).name}});
     } catch {
       throw new Error('Image uploaded on site ' + site.site_id + ' as media ID ' + media.id + ' but metadata update failed or was cancelled. Reuse that site and ID; do not upload it again.');
     }
@@ -129,8 +129,9 @@ module.exports = {
       media_id: media.id,
       url: media.source_url,
       alt_text: args.alt_text,
-      // Ready to paste into post content; the wp-image class lets the block editor link it to the media item.
-      html: '<figure class="wp-block-image"><img src="' + escapeAttr(media.source_url ?? '') + '" alt="' + escapeAttr(args.alt_text) + '" class="wp-image-' + media.id + '" /></figure>',
+      // Ready to paste into new content: block for block content, html for classic content.
+      ...imageMarkup({...media, media_details: details?.media_details || media.media_details}, {alt: args.alt_text}),
+      next: 'To put it in the body of an existing post, use edit_blocks with insert_image and this media_id.',
     };
     if (args.featured_for_post_id !== undefined) {
       try {

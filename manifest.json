@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "mkt-wp-publisher",
   "display_name": "MKT WP Publisher",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "description": "Publish to up to 5 WordPress websites using separate website settings and blog image folders. Developed by Jayant.",
   "author": {
     "name": "Jayant"
@@ -419,7 +419,7 @@
     },
     {
       "name": "upload_image",
-      "description": "Upload a local PNG, JPG, WebP, GIF or AVIF; optionally set it as a draft's featured image."
+      "description": "Upload an image from the image folder or from a link; optionally set it as a draft's featured image."
     },
     {
       "name": "create_term",
@@ -439,7 +439,7 @@
     },
     {
       "name": "create_draft",
-      "description": "Create a draft post or page (HTML or Markdown, optional author and SEO fields)."
+      "description": "Create a draft post or page (HTML or Markdown, optional author, SEO fields and date)."
     },
     {
       "name": "update_draft",
@@ -451,7 +451,7 @@
     },
     {
       "name": "edit_blocks",
-      "description": "Block-safe edit: change text in one block or an ACF block field; the title must be confirmed."
+      "description": "Block-safe edit: change text in one block or an ACF block field, or insert images; the title must be confirmed."
     },
     {
       "name": "preview_edit",

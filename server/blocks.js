@@ -153,6 +153,8 @@ const signature = tree => {
  *   {block: '3', replace_text: {find, with, all}}  text inside one block (not its nested blocks)
  *   {replace_text: {find, with, all}}              text anywhere in the content, outside block delimiters
  *   {block: '5', acf_data: {field: value}}         fields of an ACF block's data (existing fields only)
+ *   {insert_image: {media_id, …}, after: '9'}      a new image block after (or before) a top-level block; the
+ *                                                  markup is prepared by resolveImages (images.js)
  */
 function applyChanges(content, changes) {
   if (!Array.isArray(changes) || !changes.length) throw new Error('changes must be a non-empty list.');
@@ -167,14 +169,33 @@ function applyChanges(content, changes) {
   collect(tree);
   const edits = [];
   const diff = [];
+  const insertedAt = [];
+  const usesBlocks = tree.children.length > 0;
 
   changes.forEach((change, i) => {
     const label = 'Change ' + (i + 1);
     if (!change || typeof change !== 'object' || Array.isArray(change)) throw new Error(label + ' must be an object.');
     const keys = Object.keys(change);
-    const unknown = keys.filter(k => !['block', 'replace_text', 'acf_data'].includes(k));
+    const unknown = keys.filter(k => !['block', 'replace_text', 'acf_data', 'insert_image', 'after', 'before'].includes(k));
     if (unknown.length) throw new Error(label + ' has unknown keys: ' + unknown.join(', ') + '.');
-    if (!!change.replace_text === !!change.acf_data) throw new Error(label + ' needs exactly one of replace_text or acf_data.');
+    if ([change.replace_text, change.acf_data, change.insert_image].filter(Boolean).length !== 1) throw new Error(label + ' needs exactly one of replace_text, acf_data or insert_image.');
+    if (change.insert_image) {
+      if (change.block !== undefined || (change.after === undefined) === (change.before === undefined)) throw new Error(label + ': insert_image needs exactly one of after or before, with a block number from list_blocks.');
+      const side = change.after !== undefined ? 'after' : 'before';
+      const path = String(change[side]);
+      if (path.includes('.')) throw new Error(label + ': an image can only go between top-level blocks. Use ' + path.split('.')[0] + ' instead of ' + path + '.');
+      const target = byPath.get(path);
+      if (!target) throw new Error(label + ': there is no block ' + path + '. Use list_blocks to see the block numbers.');
+      const {media_id, block, html} = change.insert_image;
+      const at = side === 'after' ? target.end : target.start;
+      // Classic content (no blocks at all) gets the plain figure, so the post does not become a mix of both.
+      const markup = usesBlocks ? block : html;
+      edits.push({start: at, end: at, replacement: side === 'after' ? '\n\n' + markup : markup + '\n\n'});
+      if (usesBlocks) insertedAt.push(at);
+      diff.push({change: i + 1, position: side + ' block ' + path, media_id, before: '', after: markup});
+      return;
+    }
+    if (change.after !== undefined || change.before !== undefined) throw new Error(label + ': after and before are only used with insert_image.');
     let node = null;
     if (change.block !== undefined) {
       node = byPath.get(String(change.block));
@@ -216,16 +237,19 @@ function applyChanges(content, changes) {
   });
 
   // Edits must not overlap (for example two changes touching the same text).
-  edits.sort((a, b) => a.start - b.start);
+  edits.sort((a, b) => a.start - b.start || a.end - b.end);
   for (let i = 1; i < edits.length; i++) {
     if (edits[i].start < edits[i - 1].end) throw new Error('Two changes touch the same text. Combine them into one change. Nothing was changed.');
   }
   let result = content;
   for (const edit of [...edits].reverse()) result = result.slice(0, edit.start) + edit.replacement + result.slice(edit.end);
 
-  // The edited content must parse to exactly the same block structure.
-  const after = parse(result);
-  if (signature(after) !== signature(tree)) throw new Error('The change would alter the block structure. Nothing was changed.');
+  // The edited content must parse to exactly the same block structure, plus the image blocks that were asked for.
+  const expected = tree.children.map(child => ({at: child.start, text: signature({children: [child]})}));
+  // An image inserted at a block's start comes before that block.
+  const images = insertedAt.map(at => ({at: at - 0.5, text: 'core/image(0)'}));
+  const wanted = [...expected, ...images].sort((a, b) => a.at - b.at).map(e => e.text).join(' ');
+  if (signature(parse(result)) !== wanted) throw new Error('The change would alter the block structure. Nothing was changed.');
   return {content: result, diff, edits: edits.length};
 }
 

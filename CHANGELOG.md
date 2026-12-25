@@ -1,5 +1,18 @@
 # Changelog
 
+## MKT WP Publisher 1.11.0
+
+Dates and images from links, as in WP Publisher for ChatGPT 1.8.0. No SEO Bridge update is needed.
+
+- **Dates on drafts.** `create_draft` and `update_draft` take `publish_date`, past or future (up to 2 years). The draft stays a draft: `publish_post` keeps a back date, and a future date still needs `schedule_post`.
+- **Dates in the website's timezone.** `publish_date` and `publish_at` without a timezone are read in the website's own timezone, daylight saving included. `publish_date` may be a date alone (09:00); `publish_at` still needs a time.
+- **Scheduled posts can be published now with a back date** (`publish_post` with `publish_date`, after approval). `update_draft` never changes the date of a scheduled post.
+- **Images from a link.** `upload_image` takes `image_url` instead of `file_name`: the address of the file, or a public Google Drive, Dropbox, GitHub or Google Images link. An image already in the site's media library is reused. A link that opens a web page, is private or blocks downloads is refused with the reason.
+  - Links are downloaded without credentials, over https only, and only from public internet addresses, checked after DNS and on every redirect, so a link cannot reach this computer or its network.
+- **Images into existing posts.** `edit_blocks` (also `preview_edit`, `stage_edit` and `queue_editor_changes`) takes `{insert_image: {media_id, alt_text?, caption?, size?}, after}` or `before`; every other block stays as stored.
+- `upload_image` returns `block` markup as well as `html` (now with the size class the block editor saves), and can set the featured image of a scheduled post. `list_posts` returns `date_gmt`.
+- 42 tools, unchanged. 193 Node tests.
+
 ## MKT WP Publisher 1.10.0 (SEO Bridge 1.6.0)
 
 From the Storage Building Central audit, where the WordPress editor was still needed for H1s and category SEO.

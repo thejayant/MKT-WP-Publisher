@@ -1,6 +1,6 @@
 # MKT WP Publisher
 
-**Version 1.10.0 · Developed by Jayant**
+**Version 1.11.0 · Developed by Jayant**
 
 A Claude Desktop extension that lets Claude draft, schedule, publish and edit blog posts and pages on **up to five WordPress websites**. Each website has its own login (WordPress Application Password) and its own local blog image folder. Content is always created as a draft first. Publishing, scheduling, editing a live post and unpublishing each need your explicit approval.
 
@@ -15,15 +15,15 @@ A Claude Desktop extension that lets Claude draft, schedule, publish and edit bl
 | `list_images` | Lists the images in that website's blog image folder and flags any that can't be uploaded. No network calls. |
 | `list_posts` | Finds drafts (or any posts or pages) by search text and status. |
 | `get_post` | Reads a post or page so it can be reviewed, including its SEO fields. |
-| `upload_image` | Uploads a PNG, JPG, WebP, GIF or AVIF from that website's image folder (content is checked first), returns ready-to-paste HTML, and can set it as a draft's featured image. |
+| `upload_image` | Uploads a PNG, JPG, WebP, GIF or AVIF from that website's image folder or from a link, including public Google Drive, Dropbox and GitHub links (content is checked first), returns ready-to-paste HTML, and can set it as a draft's featured image. |
 | `create_term` | Creates a category or tag, reusing an existing one with the same name. |
-| `create_draft` | Creates a draft post or page: title, content (HTML or Markdown), slug, excerpt, categories, tags, featured image, author, SEO fields. |
+| `create_draft` | Creates a draft post or page: title, content (HTML or Markdown), slug, excerpt, categories, tags, featured image, author, SEO fields, past or planned date. |
 | `update_draft` | Changes a draft, pending or scheduled post or page (a scheduled post keeps its time). |
 | `edit_published_post` | Changes a live post or page (content, images, SEO title and description, slug, date), only with approval and the exact current title. |
 | `publish_post` | Publishes a draft now, or with a back date, only with approval and the exact title. |
 | `unpublish_post` | Moves a published or scheduled post back to draft (also unschedules), only with approval and the exact title. |
 | `schedule_post` | Schedules a draft for a set date and time, only with approval and the exact title. |
-| `list_blocks` / `edit_blocks` | Shows a page's blocks, then changes text in one block (or one ACF block field) and keeps everything else exactly as stored, with a before/after diff. |
+| `list_blocks` / `edit_blocks` | Shows a page's blocks, then changes text in one block (or one ACF block field) or inserts images between blocks, and keeps everything else exactly as stored, with a before/after diff. |
 | `list_terms` / `get_term` / `update_term` | Lists, reads and edits categories, tags and WooCommerce product categories: name, description, slug, parent, SEO. |
 | `get_product` / `update_product` | Reads and changes WooCommerce store data: price, sale price, SKU, stock, short description, categories, gallery. |
 | `create_product` | Creates a simple WooCommerce product, always as a draft. |
@@ -52,11 +52,11 @@ Every draft comes with a `preview_url` for review. Reads are retried automatical
 
 **Safety checks on content changes:** a content change on a page built with a page builder, or one that would drop most of a post's text or images, is refused with nothing written unless the user explicitly allows it (`allow_page_builder`, `allow_content_loss`). See [the tools reference](docs/TOOLS_REFERENCE.md#checks-on-content-changes).
 
-**Same features as WP Publisher for ChatGPT:** both share the same tool code; only `list_images` (a local folder) is Claude-only.
+**Same features as WP Publisher for ChatGPT:** both share the same tool code; only `list_images` and uploading from a local folder are Claude-only.
 
 **Read-only websites:** turn on *Read-only* for a website in the extension settings and only the reading tools work on it (for audits of client sites). Everything else is refused before it reaches WordPress.
 
-Not included: publishing new products in one step (they are created as drafts), editing theme templates, deleting content, uploading images from a URL. See [docs/IMPROVEMENTS.md](docs/IMPROVEMENTS.md).
+Not included: publishing new products in one step (they are created as drafts), editing theme templates, deleting content. See [docs/IMPROVEMENTS.md](docs/IMPROVEMENTS.md).
 
 ## Quick start
 

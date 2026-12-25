@@ -2,7 +2,7 @@
 
 This file gives a developer (or an AI assistant) what they need to work on this codebase. For end-user setup, see [docs/USER_GUIDE.md](docs/USER_GUIDE.md).
 
-_Last reviewed: 2026-12-04 · version 1.10.0 (SEO Bridge 1.6.0)_
+_Last reviewed: 2026-12-25 · version 1.11.0 (SEO Bridge 1.6.0)_
 
 ## What it is
 
@@ -58,7 +58,7 @@ list_sites → test_connection → list_authors / list_categories / list_tags / 
 
 1. Credentials never appear in tool output, error messages or the debug log (tested).
 2. `create_draft` always forces `status: 'draft'`; `status` is not an accepted argument.
-3. `publish_post` needs `confirm_publish: true`, and `schedule_post` needs `confirm_schedule: true`. Both need `confirm_title` equal to the current title (whitespace-normalised). `publish_post` refuses future-dated posts and anything not `draft`/`pending`. `schedule_post` needs an explicit-timezone time 2 minutes to 2 years ahead.
+3. `publish_post` needs `confirm_publish: true`, and `schedule_post` needs `confirm_schedule: true`. Both need `confirm_title` equal to the current title (whitespace-normalised). `publish_post` refuses future-dated posts and anything not `draft`/`pending`. `schedule_post` needs an time (the website's timezone unless it carries one) 2 minutes to 2 years ahead.
 4. `update_draft` only touches `draft`/`pending`/`future` posts and pages; live (`publish`/`private`) content changes only through `edit_published_post` or `unpublish_post`, which, like `publish_post`, need `confirm_title` plus their own `confirm_*: true` flag.
 5. Site URLs are HTTPS, or `http://` only for local development hosts. No credentials, query, fragment, `/wp-admin` or `/wp-json` in the URL. HTTP redirects are treated as errors.
 6. Calls to the same site run one at a time; `initialize`, `ping` and `tools/list` are answered immediately.
@@ -71,10 +71,11 @@ list_sites → test_connection → list_authors / list_categories / list_tags / 
 13. Multi-step writes check everything they can **before** the first write (e.g. the featured-image target before uploading).
 14. On a `read_only` website, every tool without `readOnlyHint` is refused in `service.js` before any request (tested for every writing tool). New tools must set `readOnly` correctly.
 15. Elementor layouts are only written through the bridge, which saves through Elementor's `Document::save()`; never write `_elementor_data` directly. A page not built with Elementor is converted only with `convert: true`; pages of other builders and pages open in someone else's editor are refused.
-16. `server/` (all but `index.js`, `service.js`, `rpc.js`, `https-fetch.js`) is byte-identical to `core/` in WP Publisher for ChatGPT, except `constants.js` (version) and `wp-client.js` (the hosted copy adds a User-Agent and firewall diagnosis; both have the same `fetchPage`) (`D:\Jayant\AI_Jayant\WP Publisher for ChatGPT`). Every feature goes into both repositories; copy the changed files across and check with `cmp`.
+16. `server/` (all but `index.js`, `service.js`, `rpc.js`, `https-fetch.js`, `tool-list.js`, `link-upload.js`, `image-links.js`, `download.js`) is byte-identical to `core/` in WP Publisher for ChatGPT, except `constants.js` (version) and `wp-client.js` (the hosted copy adds a User-Agent and firewall diagnosis; both have the same `fetchPage`) (`D:\Jayant\AI_Jayant\WP Publisher for ChatGPT`). Every feature goes into both repositories; copy the changed files across and check with `cmp`.
 17. `queue_editor_changes` and `cancel_editor_change` never write the post itself, only the bridge's editor queue. The editor script applies a change only to an editor with no unsaved edits and the same `modified_gmt` the change was prepared from.
 18. Header Title writes change only the heading key inside the theme's settings array (bridge `mkt_heading`); every sibling setting is kept, and a value in an unexpected format is never overwritten. SEO text keeps SEO plugin variables (`%%category%%`) through sanitizing.
 19. `verify_live` and `apply_seo_fixes` fetch public pages only on the selected site's host (or its www twin), without credentials. `apply_seo_fixes` writes only `title`/`name`, `mkt_seo.title`, `mkt_seo.description` and `mkt_heading`, one item at a time, and compares a before/after snapshot of everything else.
+20. Image links (`image_url`) are fetched only through `download.js`: https, public addresses only (checked in the socket's DNS lookup and on every redirect), no WordPress credentials.
 
 ## Conventions
 
@@ -100,7 +101,7 @@ npm run pack
 
 ## Known limits (by design, today)
 
-No custom post types, deletion, upload from URL, image resizing, SEO fields beyond title/description/focus keyword, or more than 5 sites. Markdown output is HTML (a Classic block), not native block markup. See [docs/IMPROVEMENTS.md](docs/IMPROVEMENTS.md).
+No custom post types, deletion, image resizing, SEO fields beyond title/description/focus keyword, or more than 5 sites. Markdown output is HTML (a Classic block), not native block markup. See [docs/IMPROVEMENTS.md](docs/IMPROVEMENTS.md).
 
 ## Verification status
 

@@ -5,6 +5,7 @@
 
 const {markdownToHtml} = require('../markdown.js');
 const {applyChanges} = require('../blocks.js');
+const {resolveImages} = require('../images.js');
 const {raw} = require('../util.js');
 const {postContext} = require('./posts.js');
 const {detectBuilder} = require('../builders.js');
@@ -91,7 +92,7 @@ module.exports = {
     let content;
     let summary;
     if (args.changes !== undefined) {
-      const result = applyChanges(before, args.changes);
+      const result = applyChanges(before, await resolveImages(ctx, args.changes));
       content = result.content;
       summary = result.diff.map(d => ({before: typeof d.before === 'string' ? d.before : JSON.stringify(d.before ?? ''), after: typeof d.after === 'string' ? d.after : JSON.stringify(d.after ?? '')}));
     } else {
