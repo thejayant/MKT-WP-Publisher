@@ -33,7 +33,7 @@ The original review found strong safety rails (no implicit site, draft-first pub
 | F18 | **More than 5 sites** | Only if needed. It's a manifest limit (static settings groups), so JSON profiles would be the way to do it. |
 | H5b | **Reformat older test bodies** | The tests are split by area and new tests are readable. Older test bodies are still compact. A formatter (Prettier) would need a dev dependency. |
 | H7b | **ESLint/Prettier** | `npm run lint` is dependency-free (syntax, whitespace, consistency). Full linting would need dev dependencies. |
-| F8b | **Upload from a URL** | Deliberately not done. It would let the server fetch arbitrary URLs (a server-side request forgery risk) and upload untrusted files. Download to the image folder first. |
+| F8b | **Upload from a URL** | ✅ 1.11.0, https and public addresses only (`server/download.js`). |
 
 ---
 

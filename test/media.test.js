@@ -102,14 +102,14 @@ test('F8: upload_image returns an html figure and can set the featured image of 
     const m = mock([{id: 7, status: 'draft'}, media, {id: 31}, {id: 7, featured_media: 31}]);
     const call = makeService({...env, WP_IMAGE_DIR: dir}, m.f);
     const r = await call('upload_image', {site_id: 'site-b', file_name: 'hero.png', alt_text: 'Team "hero" shot', featured_for_post_id: 7});
-    assert.equal(r.data.html, '<figure class="wp-block-image"><img src="https://b.example/blog/hero.png" alt="Team &quot;hero&quot; shot" class="wp-image-31" /></figure>');
+    assert.equal(r.data.html, '<figure class="wp-block-image size-full"><img src="https://b.example/blog/hero.png" alt="Team &quot;hero&quot; shot" class="wp-image-31"/></figure>');
     assert.equal(r.data.featured_for_post_id, 7);
     assert.match(m.calls[0].u, /\/posts\/7\?context=edit$/);
     assert.equal(m.calls[3].u, 'https://b.example/blog/wp-json/wp/v2/posts/7');
     assert.deepEqual(JSON.parse(m.calls[3].o.body), {featured_media: 31});
 
     const published = mock([{id: 7, status: 'publish'}]);
-    await assert.rejects(makeService({...env, WP_IMAGE_DIR: dir}, published.f)('upload_image', {site_id: 'site-b', file_name: 'hero.png', alt_text: 'x', featured_for_post_id: 7}), /draft or pending post; nothing was uploaded/);
+    await assert.rejects(makeService({...env, WP_IMAGE_DIR: dir}, published.f)('upload_image', {site_id: 'site-b', file_name: 'hero.png', alt_text: 'x', featured_for_post_id: 7}), /draft, pending or scheduled post \(this one is publish\); nothing was uploaded/);
     assert.equal(published.calls.length, 1);
 
     const page = mock([{id: 9, status: 'draft'}, media, {id: 31}, {id: 9}]);

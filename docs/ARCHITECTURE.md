@@ -28,6 +28,10 @@ The whole `server/` folder except `index.js`, `service.js`, `rpc.js` and `https-
 | `config.js` | `readSites(env)` turns settings into `Map<site_id, {site_url, base, auth, image_dir, label}>`. Applies config precedence and all URL/credential checks. Runs on **every** call, so changed settings apply after an extension restart. |
 | `wp-client.js` | `createClient(fetcher, {timeouts, sleep, log})` returns `request(site, signal, endpoint, {method, body, headers, meta, upload})`. Details below. |
 | `rpc.js` | `serve(call)`: the JSON-RPC stdio loop, per-site queues, cancellation, `structuredContent`. |
+| `tool-list.js` | The shared tool definitions with the desktop's `upload_image` (`file_name` or `image_url`). |
+| `link-upload.js`, `image-links.js`, `download.js` | `upload_image` from a link: share links turned into file addresses, media library reuse, and the downloader (https, public addresses only, no credentials). Desktop only. |
+| `dates.js` | Dates in the website's timezone, back dates and planned dates. |
+| `images.js` | Image block markup and the `insert_image` change. |
 | `markdown.js` | `markdownToHtml(md)`, see below. |
 | `util.js` | `raw()` (WordPress `{raw, rendered}` fields), `decode()` (entities in term names), `paged()`, `checkText()` (blank text and slug rules). |
 | `tools/sites.js` | `test_connection` (`list_sites` is answered in `service.js` with no network). |

@@ -2,10 +2,13 @@
 // Entry module: builds the tool dispatcher and starts the stdio server.
 
 const {VERSION, MAX_SITES} = require('./constants.js');
-const {tools, validate} = require('./schema.js');
+const {validate} = require('./schema.js');
+const {tools} = require('./tool-list.js');
 const {readSites} = require('./config.js');
 const {createClient, checkCancelled} = require('./wp-client.js');
 const {createHttpsFetch} = require('./https-fetch.js');
+const {createDownloader} = require('./download.js');
+const {uploadImage} = require('./link-upload.js');
 const {serve} = require('./rpc.js');
 
 const handlers = {
@@ -25,7 +28,8 @@ const handlers = {
  * Create the tool dispatcher.
  * @param env      settings as environment variables (tests pass their own)
  * @param fetcher  fetch implementation (tests pass a mock)
- * @param options  {timeouts, sleep, log}: test hooks; log replaces the stderr debug writer
+ * @param options  {timeouts, sleep, log, download}: test hooks; log replaces the stderr debug writer, download the
+ *                 image downloader (download.js)
  * @returns async (toolName, args, signal) => result object
  */
 function makeService(env = process.env, fetcher = global.fetch, options = {}) {
@@ -33,6 +37,7 @@ function makeService(env = process.env, fetcher = global.fetch, options = {}) {
   const debug = [true, 'true', '1'].includes(env.MKT_WP_DEBUG);
   const log = debug ? options.log || (line => process.stderr.write('[mkt-wp-publisher] ' + line + '\n')) : null;
   const client = createClient(fetcher, {timeouts: options.timeouts, sleep: options.sleep, log});
+  const download = options.download || createDownloader();
   // State that lives as long as the server process.
   const state = {seoPlugins: new Map(), postTypes: new Map(), taxonomies: new Map(), fieldBridges: new Map()};
 
@@ -65,6 +70,7 @@ function makeService(env = process.env, fetcher = global.fetch, options = {}) {
       usesPlainPermalinks: () => client.usesPlainPermalinks(site),
       result: data => ({site_id: site.site_id, site_url: site.site_url, data}),
     };
+    if (name === 'upload_image') return uploadImage(ctx, args, download);
     return handlers[name](ctx, args);
   };
 }

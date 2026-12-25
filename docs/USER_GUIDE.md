@@ -1,4 +1,4 @@
-# MKT WP Publisher 1.10.0 — User Guide
+# MKT WP Publisher 1.11.0 — User Guide
 
 Developed by Jayant.
 
@@ -6,7 +6,7 @@ Configure up to five WordPress websites using ordinary extension fields. Each we
 
 ## Install and configure
 
-Install mkt-wp-publisher-1.10.0.mcpb through Claude Desktop's extension installer. Its internal extension ID is mkt-wp-publisher, separate from Cibirix WP Publisher (local-wordpress-publisher), so both can be installed side by side with their own settings. Host-specific installation and settings appearance have not been tested here.
+Install mkt-wp-publisher-1.11.0.mcpb through Claude Desktop's extension installer. Its internal extension ID is mkt-wp-publisher, separate from Cibirix WP Publisher (local-wordpress-publisher), so both can be installed side by side with their own settings. Host-specific installation and settings appearance have not been tested here.
 
 Open the extension settings and fill the labeled Website 1 group:
 
@@ -28,7 +28,7 @@ The names changed in 1.9.1 (for example *Enable website 1* is now *Website 1 · 
 
 These are labeled field groups in the native settings, not custom collapsible panels. All five groups may be visible. The documented MCPB settings format supports fields, checkboxes, and folder pickers; it does not provide a dynamic Add Website button or conditional section rendering. The host controls their presentation. [MCPB settings specification](https://github.com/modelcontextprotocol/mcpb/blob/main/MANIFEST.md).
 
-Reload/restart the extension after saving settings. Verify version 1.10.0 and 42 tools, including list_sites, list_images, list_posts and schedule_post. Enter real passwords only in sensitive extension settings, not in chat or shared files.
+Reload/restart the extension after saving settings. Verify version 1.11.0 and 42 tools, including list_sites, list_images, list_posts and schedule_post. Enter real passwords only in sensitive extension settings, not in chat or shared files.
 
 ## Separate blog image folders
 
@@ -93,7 +93,7 @@ Yoast refreshes its page data when the post is next saved. Publishing (now or on
 
 ## Scheduling
 
-schedule_post sets a draft to publish automatically at a set time. Give the time **with a timezone**, or name the city or country and Claude will add it. For example, 2 November 2026 09:00 India time is sent as `2026-11-02T09:00:00+05:30`. The time must be between 2 minutes and 2 years ahead.
+schedule_post sets a draft to publish automatically at a set time. A time without a timezone is the **website's own time** (Settings → General in WordPress). You can also name a city or country, and Claude adds its timezone. For example, 2 November 2026 09:00 India time is sent as `2026-11-02T09:00:00+05:30`. The time must be between 2 minutes and 2 years ahead.
 
 > Schedule draft POST_ID titled "Spring Campaign Recap" on website-1 for 2 November 2026 at 09:00 India time. I approve.
 
@@ -107,11 +107,25 @@ You can still edit a scheduled post with update_draft (text, images, SEO fields,
 
 ## Back-dating
 
-To publish a post with an earlier date (for example, moving an old article over), give publish_post a past date and time with a timezone:
+To publish a post with an earlier date (for example, moving an old article over), give publish_post a past date. Without a timezone it is the website's own time; a date without a time means 09:00:
 
 > Publish draft POST_ID titled "Our 2024 Results" on website-1 with the date 15 March 2025, 10:00 India time. I approve publication.
 
 The date must be now or in the past; for a future time, use scheduling. A draft that already carries a future date can be published right now the same way, by giving the current time.
+
+A draft can also hold its date until you publish it, and it stays a draft:
+
+> Set the date of draft POST_ID on website-1 to 11 December, 10:00. Do not publish.
+
+A past date is kept when you publish. A future date still needs scheduling. To publish a **scheduled** post now with an earlier date, ask for that and approve it.
+
+## Images from links
+
+Besides files in the image folder, Claude can upload an image from a link that anyone can open, including Google Drive, Dropbox and GitHub share links, and place it in an existing post:
+
+> On website-1, add this image after the second section of draft POST_ID: https://example.com/photo.jpg. Alt text: "Red metal barn".
+
+The rest of the post stays exactly as it is. An image already in that website's media library is reused. If a link opens a web page, is private or blocks downloads, nothing is uploaded and Claude tells you why; save the image to the image folder instead. Use only images you have the right to publish.
 
 ## Editing published posts
 
@@ -383,7 +397,7 @@ After a timeout, cancellation, or unreadable write response, inspect the selecte
 
 The extension uses local stdio and outbound HTTPS with redirect rejection (plain http only for local development sites such as localhost, *.local or *.test). No network listener, tunnel, AI API key, or npm runtime dependency is needed. The host handles sensitive password storage; credentials reach the local process through environment variables. The computer must be awake for calls.
 
-Custom post types, image generation or resizing, uploads from a URL, custom fields other than SEO, and deletion tools are not included. Categories and tags can be created with create_term.
+Custom post types, image generation or resizing, custom fields other than SEO, and deletion tools are not included. Categories and tags can be created with create_term.
 
 ## Validation and troubleshooting
 
