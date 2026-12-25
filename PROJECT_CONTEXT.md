@@ -2,7 +2,7 @@
 
 This file gives a developer (or an AI assistant) what they need to work on this codebase. For end-user setup, see [docs/USER_GUIDE.md](docs/USER_GUIDE.md).
 
-_Last reviewed: 2026-12-25 · version 1.11.0 (SEO Bridge 1.6.0)_
+_Last reviewed: 2026-12-26 · version 1.11.1 (SEO Bridge 1.6.0)_
 
 ## What it is
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## MKT WP Publisher 1.11.1
 
 - **Clearer errors when a firewall blocks a website** (`server/firewall.js`, shared with WP Publisher for ChatGPT). When a request gets a block page instead of a REST API answer, the error names the product and lists the steps to fix it in that product. Recognised: Cloudflare (bot challenge, firewall block, rate limit), Sucuri, Wordfence, Imunify360, SiteGround anti-bot, ModSecurity, LiteSpeed bot protection, Akamai, AWS WAF / CloudFront, and the common security plugins. The error includes the product's own reference (for example the Cloudflare Ray ID) and, for Cloudflare, the exact WAF rule expression: it matches only WP Publisher's REST API requests (path and User-Agent) and skips bot checks, challenges and rate limits, never managed WAF rules.
 - **WordPress-side causes explained.** A "not logged in" answer despite an Application Password now says why: the web server removed the Authorization header (with the `.htaccess` line that fixes it), or a CDN replayed a cached answer (Cloudflare `cf-cache-status: HIT`, with the cache rule that fixes it). `application_passwords_disabled` errors name the settings that turn Application Passwords off (Wordfence and others).
